@@ -54,6 +54,21 @@ export interface ConnectionInfo {
   username: string;
 }
 
+export interface SavedProfile {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authMode: "password" | "key";
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  saveCredentials?: boolean;
+  updatedAt: number;
+}
+
+
 export type WorkspaceView = "terminals" | "docker";
 
 export type TerminalLayout = "single" | "split-vertical" | "split-horizontal";

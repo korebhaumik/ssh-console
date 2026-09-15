@@ -138,47 +138,43 @@ export default function Home() {
 
   if (phase !== "connected" || !socket || !connInfo) {
     return (
-      <div className="flex min-h-screen flex-col bg-zinc-100 dark:bg-black">
-        <main className="flex flex-1 items-center justify-center px-4 py-12">
-          <div className="w-full max-w-md">
-            <div className="mb-6 flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-white">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <polyline points="4 17 10 11 4 5" />
-                  <line x1="12" y1="19" x2="20" y2="19" />
-                </svg>
-              </span>
-              <div>
-                <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+      <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-zinc-100 p-4 sm:p-6 lg:p-8 dark:bg-[#090b10]">
+        {/* Ambient background glow matching terminal aesthetics */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-32 left-1/2 -translate-x-1/2 h-96 w-[600px] rounded-full bg-accent/10 blur-3xl" />
+        </div>
+
+        <main className="relative z-10 w-full max-w-md">
+          {/* Header */}
+          <div className="mb-6 flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-white shadow-md shadow-accent/20">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <polyline points="4 17 10 11 4 5" />
+                <line x1="12" y1="19" x2="20" y2="19" />
+              </svg>
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
                   Console
                 </h1>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  SSH client for your VMs
-                </p>
+                <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.2 font-mono text-[10px] font-medium text-accent">
+                  SSH
+                </span>
               </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Connect to your remote host VMs
+              </p>
             </div>
-            <div className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-              <ConnectForm
-                connecting={phase === "connecting"}
-                error={error}
-                onConnect={handleConnect}
-              />
-            </div>
-            <div className="mt-6 grid grid-cols-1 gap-2.5 text-center sm:grid-cols-3 sm:gap-3">
-              {[
-                ["Shells", "Multi-tab & split terminal windows"],
-                ["Metrics", "CPU, memory, disk and uptime live"],
-                ["Docker", "Dedicated tab with formatted logs & exec"],
-              ].map(([t, d]) => (
-                <div
-                  key={t}
-                  className="rounded-xl border border-zinc-200 bg-white px-3 py-3 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
-                >
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t}</p>
-                  <p className="mt-1 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">{d}</p>
-                </div>
-              ))}
-            </div>
+          </div>
+
+          {/* Form Card */}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900 dark:shadow-2xl dark:shadow-black/60">
+            <ConnectForm
+              connecting={phase === "connecting"}
+              error={error}
+              onConnect={handleConnect}
+            />
           </div>
         </main>
       </div>
