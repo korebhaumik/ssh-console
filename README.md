@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Console — web SSH client
 
-## Getting Started
+A modern, minimalist web SSH client. Connect to a VM with host, username and
+password (or private key), get an interactive shell in the browser, watch live
+host metrics, and list + exec into running Docker containers — all from one page.
 
-First, run the development server:
+Built with Next.js + TypeScript + Tailwind CSS, Bun, `ssh2` (SSH), `ws`
+(WebSocket bridge) and xterm.js (terminal).
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd ssh-client
+bun install
+bun run dev      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Production:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+bun run build
+bun run start    # respects $PORT
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## How it works
 
-## Learn More
+`server.mjs` runs Next.js plus a WebSocket bridge at `/ws/ssh`. Each browser
+WebSocket maps to one SSH connection on the server; shell sessions, one-shot
+commands, metrics and Docker queries are multiplexed over it:
 
-To learn more about Next.js, take a look at the following resources:
+| Message | Purpose |
+|---|---|
+| `connect` | Open the SSH connection (host, port, user, password/key) |
+| `shell:open` | Interactive host shell (`user@host` tab) |
+| `shell:open-docker` | `docker exec -it <container> …` session in a new tab |
+| `shell:input` / `shell:resize` / `shell:close` | Terminal I/O |
+| `exec` | One-shot command, returns stdout/stderr/exit code |
+| `metrics` | CPU %, memory, disk, load, uptime (parsed server-side from `/proc`) |
+| `docker:list` | `docker ps` + best-effort `docker stats`, parsed to JSON |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The frontend (`lib/ssh-socket.ts`) wraps this in a promise-based client with
+per-shell data subscriptions. Terminals render with xterm.js; each open tab
+keeps its own remote shell so switching tabs never drops a session.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Notes
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Credentials live in server memory only for the life of the connection —
+  nothing is written to disk.
+- Metrics poll every 3s, containers every 5s; both are plain SSH exec
+  channels, no agent needed on the VM.
+- Docker exec tries `/bin/bash`, `bash`, `/bin/sh`, `sh` in order, so slim
+  images (alpine, distroless-adjacent) still work.
+- Container names are validated server-side (`[a-zA-Z0-9_.-]`) before exec.
