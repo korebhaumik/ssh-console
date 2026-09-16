@@ -1,10 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { SshSocket } from "../lib/ssh-socket";
-import type { ContainerInfo } from "../lib/types";
-
-const POLL_MS = 5000;
+import type { ContainerInfo, DockerResult } from "../lib/types";
 
 interface InspectState {
   loading?: boolean;
@@ -15,46 +13,30 @@ interface InspectState {
 export default function DockerPanel({
   socket,
   onExec,
+  result,
+  onRefresh,
 }: {
   socket: SshSocket;
   onExec: (c: ContainerInfo) => void;
+  result: DockerResult | null;
+  onRefresh?: () => void | Promise<void>;
 }) {
-  const [containers, setContainers] = useState<ContainerInfo[] | null>(null);
-  const [unavailable, setUnavailable] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [inspectCache, setInspectCache] = useState<Record<string, InspectState>>({});
 
-  const load = useCallback(async () => {
+  const containers = result?.available ? result.containers : null;
+  const unavailable = result && !result.available ? result.error : null;
+
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
     setRefreshing(true);
     try {
-      const res = await socket.listDocker();
-      if (res.available) {
-        setContainers(res.containers);
-        setUnavailable(null);
-      } else {
-        setContainers(null);
-        setUnavailable(res.error);
-      }
-    } catch (e) {
-      setContainers(null);
-      setUnavailable(e instanceof Error ? e.message : "Docker query failed.");
+      await onRefresh();
     } finally {
       setRefreshing(false);
     }
-  }, [socket]);
-
-  useEffect(() => {
-    let alive = true;
-    load();
-    const t = setInterval(() => {
-      if (alive) load();
-    }, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, [load]);
+  };
 
   const toggleExpand = useCallback(
     (id: string) => {
@@ -76,7 +58,7 @@ export default function DockerPanel({
         if (!/^[a-zA-Z0-9_.-]+$/.test(id)) {
           return {
             ...prev,
-            [id]: { error: "Invalid container." },
+            [id]: { error: "Invalid container name." },
           };
         }
 
@@ -115,39 +97,39 @@ export default function DockerPanel({
   );
 
   return (
-    <section aria-label="Docker containers" className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
-          Containers {containers ? `· ${containers.length}` : ""}
+    <section aria-label="Docker containers" className="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div className="flex items-baseline justify-between font-mono">
+        <h2 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          # containers {containers ? `(${containers.length})` : ""}
         </h2>
         <button
-          onClick={load}
+          onClick={handleRefresh}
           disabled={refreshing}
-          className="rounded px-2 py-0.5 text-xs text-zinc-500 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800"
+          className="rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-zinc-800 dark:hover:text-zinc-300 transition-colors disabled:opacity-40"
         >
-          {refreshing ? "Refreshing…" : "Refresh"}
+          {refreshing ? "refreshing…" : "refresh"}
         </button>
       </div>
 
       {unavailable ? (
-        <p className="rounded-lg border border-zinc-200 bg-white px-3 py-4 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-          {unavailable}
-        </p>
+        <div className="rounded border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b0d10] p-3 text-center font-mono text-xs text-zinc-500">
+          # {unavailable}
+        </div>
       ) : !containers ? (
         <div className="flex flex-col gap-2">
           {[0, 1].map((i) => (
             <div
               key={i}
-              className="h-16 animate-pulse rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+              className="h-14 animate-pulse rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b0d10]"
             />
           ))}
         </div>
       ) : containers.length === 0 ? (
-        <p className="rounded-lg border border-zinc-200 bg-white px-3 py-4 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-          No running containers on this host.
-        </p>
+        <div className="rounded border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b0d10] p-3 text-center font-mono text-xs text-zinc-500">
+          # no running containers on this host
+        </div>
       ) : (
-        <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto pr-0.5">
+        <ul className="flex min-h-0 flex-col gap-1.5 overflow-y-auto pr-0.5">
           {containers.map((c) => {
             const isExpanded = expandedIds.has(c.id);
             const inspect = inspectCache[c.id];
@@ -239,21 +221,23 @@ export default function DockerPanel({
               <li
                 key={c.id}
                 onClick={() => toggleExpand(c.id)}
-                className="group relative cursor-pointer rounded-lg border border-zinc-200 bg-white p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800/60"
+                className="group relative cursor-pointer rounded-lg border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0b0d10] p-2.5 transition-colors hover:bg-zinc-50 dark:hover:bg-[#12151c]"
               >
+                {/* 2px accent bar indicator when expanded */}
                 {isExpanded && (
                   <span
                     aria-hidden
-                    className="absolute left-0 top-2 bottom-2 w-[2px] bg-accent"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-accent"
                   />
                 )}
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2">
                     <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse"
                       title="running"
                     />
-                    <span className="truncate font-mono text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    <span className="truncate font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                       {c.name || c.shortId}
                     </span>
                   </span>
@@ -263,66 +247,67 @@ export default function DockerPanel({
                       onExec(c);
                     }}
                     title={`Open shell in ${c.name || c.shortId}`}
-                    className="shrink-0 rounded-md border border-accent/40 px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
+                    className="shrink-0 rounded border border-accent/40 bg-transparent px-2 py-0.5 font-mono text-[11px] text-accent transition-colors hover:bg-accent/10"
                   >
-                    Exec
+                    ❯ exec
                   </button>
                 </div>
+
                 <p className="mt-1 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
                   {c.image}
                 </p>
-                <p className="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                <p className="mt-0.5 truncate font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
                   {c.status}
-                  {c.cpuPct ? ` · CPU ${c.cpuPct}` : ""}
+                  {c.cpuPct ? ` · cpu ${c.cpuPct}` : ""}
                   {c.memUsage ? ` · ${c.memUsage}` : ""}
                 </p>
 
                 {isExpanded && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="mt-3 border-t border-zinc-200 pt-3 text-[11px] font-mono dark:border-zinc-800"
+                    className="mt-2.5 border-t border-zinc-200 dark:border-zinc-800/80 pt-2 text-[11px] font-mono"
                   >
                     {inspect?.loading && (
-                      <p className="text-zinc-400 dark:text-zinc-500">Loading details…</p>
+                      <p className="text-zinc-500 dark:text-zinc-400">// loading inspect details…</p>
                     )}
                     {inspect?.error && (
-                      <p className="text-red-500 dark:text-red-400">{inspect.error}</p>
+                      <p className="text-red-500 dark:text-red-400">✗ {inspect.error}</p>
                     )}
                     {data && (
-                      <div className="flex flex-col gap-2.5">
+                      <div className="flex flex-col gap-2">
                         {hasOverview && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              Overview
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # overview
                             </span>
                             <div className="grid grid-cols-[max-content_1fr] gap-x-2 gap-y-0.5 text-zinc-600 dark:text-zinc-300">
                               {shortId && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">ID:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">id:</span>
                                   <span className="truncate">{shortId}</span>
                                 </>
                               )}
                               {image && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Image:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">image:</span>
                                   <span className="truncate">{image}</span>
                                 </>
                               )}
                               {created && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Created:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">created:</span>
                                   <span className="truncate">{created}</span>
                                 </>
                               )}
                               {joinedCmd && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Command:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">cmd:</span>
                                   <span className="break-all">{joinedCmd}</span>
                                 </>
                               )}
                               {restartPolicy && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Restart:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">restart:</span>
                                   <span className="truncate">{restartPolicy}</span>
                                 </>
                               )}
@@ -332,31 +317,31 @@ export default function DockerPanel({
 
                         {hasState && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              State
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # state
                             </span>
                             <div className="grid grid-cols-[max-content_1fr] gap-x-2 gap-y-0.5 text-zinc-600 dark:text-zinc-300">
                               {stateStatus && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Status:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">status:</span>
                                   <span>{stateStatus}</span>
                                 </>
                               )}
                               {startedAt && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Started:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">started:</span>
                                   <span className="truncate">{startedAt}</span>
                                 </>
                               )}
                               {healthStatus && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">Health:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">health:</span>
                                   <span>{healthStatus}</span>
                                 </>
                               )}
                               {oomKilled && (
                                 <>
-                                  <span className="text-zinc-400 dark:text-zinc-500">OOMKilled:</span>
+                                  <span className="text-zinc-400 dark:text-zinc-500">oom:</span>
                                   <span className="font-semibold text-red-500 dark:text-red-400">
                                     true
                                   </span>
@@ -368,8 +353,8 @@ export default function DockerPanel({
 
                         {hasPorts && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              Ports
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # ports
                             </span>
                             <div className="text-zinc-600 dark:text-zinc-300">
                               {portMappings.length > 0 ? (
@@ -387,8 +372,8 @@ export default function DockerPanel({
 
                         {hasMounts && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              Mounts
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # mounts
                             </span>
                             <div className="text-zinc-600 dark:text-zinc-300">
                               {mountItems.length > 0 ? (
@@ -406,8 +391,8 @@ export default function DockerPanel({
 
                         {hasNetworks && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              Networks
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # networks
                             </span>
                             <div className="text-zinc-600 dark:text-zinc-300">
                               {networkItems.map((net, idx) => (
@@ -421,10 +406,10 @@ export default function DockerPanel({
 
                         {hasEnv && (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
-                              Env
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                              # env
                             </span>
-                            <div className="max-h-32 overflow-auto rounded border border-zinc-200/60 bg-zinc-50 p-1.5 text-[10px] text-zinc-600 dark:border-zinc-800/60 dark:bg-zinc-800/40 dark:text-zinc-300">
+                            <div className="max-h-32 overflow-auto rounded border border-zinc-200 dark:border-zinc-800/60 bg-zinc-50 dark:bg-[#07090d] p-1.5 text-[10px] text-zinc-600 dark:text-zinc-300">
                               {envList.map((env, idx) => (
                                 <div key={idx} className="break-all">
                                   {env}

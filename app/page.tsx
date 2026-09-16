@@ -3,10 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ConnectForm, { type ConnectValues } from "../components/ConnectForm";
 import MetricsPanel from "../components/MetricsPanel";
+import DockerPanel from "../components/DockerPanel";
 import TerminalWorkspace from "../components/TerminalWorkspace";
 import DockerTab from "../components/DockerTab";
 import { SshSocket, newShellId } from "../lib/ssh-socket";
-import type { ConnectionInfo, ContainerInfo, ShellTab, WorkspaceView } from "../lib/types";
+import {
+  formatUptime,
+  type ConnectionInfo,
+  type ContainerInfo,
+  type DockerResult,
+  type HostMetrics,
+  type ShellTab,
+  type WorkspaceView,
+} from "../lib/types";
 
 type Phase = "disconnected" | "connecting" | "connected";
 
@@ -19,7 +28,12 @@ export default function Home() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState<WorkspaceView>("terminals");
   const [showMetrics, setShowMetrics] = useState<boolean>(true);
-  const [terminalSeq, setTerminalSeq] = useState<number>(1);
+  const terminalSeqRef = useRef<number>(1);
+
+  // Status bar & panel telemetry states
+  const [metrics, setMetrics] = useState<HostMetrics | null>(null);
+  const [docker, setDocker] = useState<DockerResult | null>(null);
+  const [localClock, setLocalClock] = useState<string>("");
 
   const socketRef = useRef<SshSocket | null>(null);
   const shellsRef = useRef<ShellTab[]>([]);
@@ -32,6 +46,61 @@ export default function Home() {
       socketRef.current?.disconnect();
     };
   }, []);
+
+  // Clock ticks every second
+  useEffect(() => {
+    const tickClock = () => {
+      const d = new Date();
+      const h = String(d.getHours()).padStart(2, "0");
+      const m = String(d.getMinutes()).padStart(2, "0");
+      const s = String(d.getSeconds()).padStart(2, "0");
+      setLocalClock(`${h}:${m}:${s}`);
+    };
+    tickClock();
+    const t = setInterval(tickClock, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const pollMetrics = useCallback(async () => {
+    const s = socketRef.current;
+    if (!s) return;
+    try {
+      const m = await s.getMetrics();
+      setMetrics(m);
+    } catch {
+      // ignore transient errors
+    }
+  }, []);
+
+  const pollDocker = useCallback(async () => {
+    const s = socketRef.current;
+    if (!s) return;
+    try {
+      const d = await s.listDocker();
+      setDocker(d);
+    } catch {
+      setDocker(null);
+    }
+  }, []);
+
+  // Single-source background telemetry polling (metrics 3s, docker 5s)
+  useEffect(() => {
+    if (!socket || phase !== "connected") {
+      setMetrics(null);
+      setDocker(null);
+      return;
+    }
+
+    pollMetrics();
+    pollDocker();
+    const mTimer = setInterval(pollMetrics, 3000);
+    const dTimer = setInterval(pollDocker, 5000);
+
+    return () => {
+      clearInterval(mTimer);
+      clearInterval(dTimer);
+    };
+  }, [socket, phase, pollMetrics, pollDocker]);
 
   const handleConnect = useCallback(async (v: ConnectValues) => {
     if (!v.host || !v.username) {
@@ -64,10 +133,10 @@ export default function Home() {
     socketRef.current = s;
     setSocket(s);
     setConnInfo({ host: v.host, port: v.port, username: v.username });
-    const hostTab: ShellTab = { id: newShellId(), title: "Terminal 1", kind: "host" };
+    const hostTab: ShellTab = { id: newShellId(), title: "terminal 1", kind: "host" };
     setShells([hostTab]);
     setActiveId(hostTab.id);
-    setTerminalSeq(1);
+    terminalSeqRef.current = 1;
     setCurrentView("terminals");
     setPhase("connected");
   }, []);
@@ -79,23 +148,24 @@ export default function Home() {
     setConnInfo(null);
     setShells([]);
     setActiveId(null);
+    setMetrics(null);
+    setDocker(null);
     setPhase("disconnected");
     setError(null);
   }, []);
 
+  const containerCount = docker?.available ? docker.containers.length : null;
+
   const handleNewTerminal = useCallback(() => {
-    setTerminalSeq((seq) => {
-      const nextSeq = seq + 1;
-      const tab: ShellTab = {
-        id: newShellId(),
-        title: `Terminal ${nextSeq}`,
-        kind: "host",
-      };
-      setShells((prev) => [...prev, tab]);
-      setActiveId(tab.id);
-      setCurrentView("terminals");
-      return nextSeq;
-    });
+    terminalSeqRef.current += 1;
+    const tab: ShellTab = {
+      id: newShellId(),
+      title: `terminal ${terminalSeqRef.current}`,
+      kind: "host",
+    };
+    setShells((prev) => [...prev, tab]);
+    setActiveId(tab.id);
+    setCurrentView("terminals");
   }, []);
 
   const handleRenameShell = useCallback((id: string, newTitle: string) => {
@@ -138,43 +208,35 @@ export default function Home() {
 
   if (phase !== "connected" || !socket || !connInfo) {
     return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-zinc-100 p-4 sm:p-6 lg:p-8 dark:bg-[#090b10]">
-        {/* Ambient background glow matching terminal aesthetics */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -top-32 left-1/2 -translate-x-1/2 h-96 w-[600px] rounded-full bg-accent/10 blur-3xl" />
-        </div>
-
-        <main className="relative z-10 w-full max-w-md">
-          {/* Header */}
-          <div className="mb-6 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-white shadow-md shadow-accent/20">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" y1="19" x2="20" y2="19" />
-              </svg>
-            </span>
-            <div>
+      <div className="flex min-h-screen flex-col items-center justify-center p-3 sm:p-6 bg-zinc-100 dark:bg-[#0b0d10]">
+        <main className="w-full max-w-md">
+          {/* Terminal Window Chrome Frame */}
+          <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0b0d10]">
+            {/* Header Row */}
+            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-100 dark:bg-[#07090d] px-3.5 py-2 font-mono text-xs">
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                  Console
-                </h1>
-                <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.2 font-mono text-[10px] font-medium text-accent">
-                  SSH
+                <span className="flex gap-1.5" aria-hidden>
+                  <span className="h-2 w-2 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                  <span className="h-2 w-2 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                  <span className="h-2 w-2 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                </span>
+                <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                  console // ssh
                 </span>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Connect to your remote host VMs
-              </p>
+              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                new session
+              </span>
             </div>
-          </div>
 
-          {/* Form Card */}
-          <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900 dark:shadow-2xl dark:shadow-black/60">
-            <ConnectForm
-              connecting={phase === "connecting"}
-              error={error}
-              onConnect={handleConnect}
-            />
+            {/* Form Body */}
+            <div className="p-4 sm:p-5">
+              <ConnectForm
+                connecting={phase === "connecting"}
+                error={error}
+                onConnect={handleConnect}
+              />
+            </div>
           </div>
         </main>
       </div>
@@ -182,81 +244,63 @@ export default function Home() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-zinc-100 dark:bg-black">
-      {/* Top Header */}
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex h-screen flex-col overflow-hidden bg-zinc-100 dark:bg-[#0b0d10]">
+      {/* Slim Top Bar */}
+      <header className="flex h-10 shrink-0 items-center justify-between border-b border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#07090d] px-3 font-mono">
+        {/* Left: Brand + Hero user@host */}
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-white">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" y1="19" x2="20" y2="19" />
-              </svg>
-            </span>
-            <span className="hidden font-semibold text-sm text-zinc-900 sm:inline dark:text-zinc-100">
-              Console
-            </span>
+          <div className="flex items-center gap-1.5 font-bold text-xs text-zinc-900 dark:text-zinc-100">
+            <span className="text-accent font-bold">❯_</span>
+            <span className="hidden sm:inline">console</span>
           </div>
 
-          <div className="hidden h-4 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
+          <span className="text-zinc-300 dark:text-zinc-800" aria-hidden>│</span>
 
-          {/* Connection badge */}
-          <span className="flex min-w-0 max-w-[150px] items-center gap-1.5 sm:max-w-none sm:gap-2">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse" title="Connected" />
-            <span className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300">
+          {/* Hero element: user@host with live pulsating green dot */}
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse"
+              title="SSH Active"
+            />
+            <span className="truncate font-semibold text-zinc-800 dark:text-zinc-200">
               {connInfo.username}@{connInfo.host}
               {connInfo.port !== 22 ? `:${connInfo.port}` : ""}
             </span>
-          </span>
+          </div>
         </div>
 
-        {/* Right-aligned View Switcher and Disconnect */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Primary View Switcher: Terminals vs Docker */}
-          <div className="flex items-center rounded-lg border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-950">
+        {/* Right: View Switcher and Disconnect Action */}
+        <div className="flex items-center gap-2 sm:gap-3 text-xs">
+          {/* View Switcher: Terminals vs Docker */}
+          <div className="flex items-center rounded border border-zinc-200 dark:border-zinc-800/80 bg-zinc-100 dark:bg-[#0b0d10] p-0.5">
             <button
               onClick={() => setCurrentView("terminals")}
-              className={`flex items-center gap-1 sm:gap-1.5 rounded-md px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
                 currentView === "terminals"
-                  ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
-                  : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium"
+                  : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               }`}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" y1="19" x2="20" y2="19" />
-              </svg>
-              <span>Terminals</span>
-              <span className={`ml-0.5 rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                currentView === "terminals" ? "bg-accent/15 text-accent" : "bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
-              }`}>
-                {shells.length}
-              </span>
+              terminals [{shells.length}]
             </button>
-
             <button
               onClick={() => setCurrentView("docker")}
-              className={`flex items-center gap-1 sm:gap-1.5 rounded-md px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
                 currentView === "docker"
-                  ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
-                  : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium"
+                  : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               }`}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-                <path d="m3.3 7 8.7 5 8.7-5" />
-                <path d="M12 22V12" />
-              </svg>
-              <span>Docker</span>
+              docker [{containerCount !== null ? containerCount : "—"}]
             </button>
           </div>
 
-          {/* Disconnect Button */}
+          {/* Disconnect text action: hover = bg tint only */}
           <button
             onClick={handleDisconnect}
-            className="shrink-0 rounded-md border border-zinc-300 px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded px-2 py-0.5 font-mono text-[11px] text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 transition-colors"
           >
-            Disconnect
+            disconnect
           </button>
         </div>
       </header>
@@ -264,8 +308,8 @@ export default function Home() {
       {/* Main Content Area */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {currentView === "terminals" ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:gap-3 sm:p-3 lg:flex-row">
-            {/* Terminal Workspace with Multi-Tab and Split Support */}
+          <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:gap-2.5 sm:p-2.5 lg:flex-row">
+            {/* Terminal Workspace */}
             <TerminalWorkspace
               socket={socket}
               shells={shells}
@@ -278,20 +322,70 @@ export default function Home() {
               onToggleMetrics={() => setShowMetrics((m) => !m)}
             />
 
-            {/* Collapsible Sidebar for Metrics */}
+            {/* Collapsible Sidebar for Metrics & Docker Rows */}
             {showMetrics && (
-              <aside className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto max-h-72 sm:max-h-80 lg:max-h-none lg:w-80">
-                <div className="rounded-xl border border-zinc-200 bg-white p-3 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                  <MetricsPanel socket={socket} />
+              <aside className="flex w-full shrink-0 flex-col gap-2 overflow-y-auto max-h-80 lg:max-h-none lg:w-80">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0b0d10] p-2.5">
+                  <MetricsPanel metrics={metrics} />
+                </div>
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0b0d10] p-2.5">
+                  <DockerPanel
+                    socket={socket}
+                    onExec={handleExecContainer}
+                    result={docker}
+                    onRefresh={pollDocker}
+                  />
                 </div>
               </aside>
             )}
           </div>
         ) : (
           /* Dedicated Docker Containers Tab with Detailed UI */
-          <DockerTab socket={socket} onExec={handleExecContainer} />
+          <DockerTab
+            socket={socket}
+            onExec={handleExecContainer}
+            result={docker}
+            onRefresh={pollDocker}
+          />
         )}
       </div>
+
+      {/* tmux-style STATUS BAR pinned to the bottom */}
+      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-zinc-200 dark:border-zinc-800/90 bg-zinc-100 dark:bg-[#07090d] px-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 select-none">
+        {/* Left: Status Items */}
+        <div className="flex items-center gap-2 sm:gap-3 truncate">
+          <span className="flex items-center gap-1.5 text-zinc-800 dark:text-zinc-200 font-medium">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="truncate">{connInfo.username}@{connInfo.host}</span>
+          </span>
+
+          <span className="text-zinc-300 dark:text-zinc-800" aria-hidden>│</span>
+
+          <span className="hidden sm:inline">
+            up {metrics ? formatUptime(metrics.uptimeSec) : "—"}
+          </span>
+
+          <span className="hidden sm:inline text-zinc-300 dark:text-zinc-800" aria-hidden>│</span>
+
+          <span>
+            1m: {metrics?.load ? metrics.load[0].toFixed(2) : "—"}
+          </span>
+
+          <span className="text-zinc-300 dark:text-zinc-800" aria-hidden>│</span>
+
+          <span>
+            docker: {containerCount !== null ? `${containerCount} containers` : "—"}
+          </span>
+        </div>
+
+        {/* Right: Phase badge and Local Clock (ticking every second) */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="text-accent font-semibold">[ssh active]</span>
+          <span className="text-zinc-800 dark:text-zinc-300 tabular-nums">
+            {localClock}
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

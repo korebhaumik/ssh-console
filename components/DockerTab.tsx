@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SshSocket } from "../lib/ssh-socket";
-import type { ContainerInfo } from "../lib/types";
+import type { ContainerInfo, DockerResult } from "../lib/types";
 import LogViewer from "./LogViewer";
-
-const POLL_MS = 4000;
 
 interface MountInfo {
   Type?: string;
@@ -39,6 +37,8 @@ interface DockerInspectData {
 interface DockerTabProps {
   socket: SshSocket;
   onExec: (c: ContainerInfo) => void;
+  result: DockerResult | null;
+  onRefresh?: () => void | Promise<void>;
 }
 
 function parseCpuPercent(cpuPctStr?: string): number {
@@ -51,20 +51,20 @@ function getCpuColor(cpuVal: number): { bg: string; text: string; bar: string } 
   if (cpuVal >= 80) {
     return {
       bg: "bg-rose-500/10 border-rose-500/20",
-      text: "text-rose-400",
+      text: "text-rose-600 dark:text-rose-400",
       bar: "bg-rose-500",
     };
   }
   if (cpuVal >= 50) {
     return {
       bg: "bg-amber-500/10 border-amber-500/20",
-      text: "text-amber-400",
+      text: "text-amber-600 dark:text-amber-400",
       bar: "bg-amber-500",
     };
   }
   return {
     bg: "bg-emerald-500/10 border-emerald-500/20",
-    text: "text-emerald-400",
+    text: "text-emerald-600 dark:text-emerald-400",
     bar: "bg-emerald-500",
   };
 }
@@ -81,7 +81,7 @@ function getImageCategory(imageName: string): { label: string; color: string; ic
   ) {
     return {
       label: "Web / Proxy",
-      color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
+      color: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
       icon: "globe",
     };
   }
@@ -99,7 +99,7 @@ function getImageCategory(imageName: string): { label: string; color: string; ic
   ) {
     return {
       label: "Database",
-      color: "text-sky-400 bg-sky-500/10 border-sky-500/20",
+      color: "text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/20",
       icon: "database",
     };
   }
@@ -114,28 +114,28 @@ function getImageCategory(imageName: string): { label: string; color: string; ic
   ) {
     return {
       label: "Node / Web",
-      color: "text-amber-400 bg-amber-500/10 border-amber-500/20",
+      color: "text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20",
       icon: "code",
     };
   }
   if (img.includes("python") || img.includes("django") || img.includes("flask") || img.includes("fastapi")) {
     return {
       label: "Python",
-      color: "text-blue-400 bg-blue-500/10 border-blue-500/20",
+      color: "text-blue-600 dark:text-blue-400 bg-blue-500/10 border-blue-500/20",
       icon: "code",
     };
   }
   if (img.includes("golang") || img.includes("go")) {
     return {
       label: "Go",
-      color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20",
+      color: "text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/20",
       icon: "code",
     };
   }
   if (img.includes("rust")) {
     return {
       label: "Rust",
-      color: "text-orange-400 bg-orange-500/10 border-orange-500/20",
+      color: "text-orange-600 dark:text-orange-400 bg-orange-500/10 border-orange-500/20",
       icon: "code",
     };
   }
@@ -148,20 +148,20 @@ function getImageCategory(imageName: string): { label: string; color: string; ic
   ) {
     return {
       label: "OS Base",
-      color: "text-purple-400 bg-purple-500/10 border-purple-500/20",
+      color: "text-purple-600 dark:text-purple-400 bg-purple-500/10 border-purple-500/20",
       icon: "server",
     };
   }
   if (img.includes("rabbitmq") || img.includes("kafka") || img.includes("nats")) {
     return {
       label: "Message Queue",
-      color: "text-rose-400 bg-rose-500/10 border-rose-500/20",
+      color: "text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20",
       icon: "zap",
     };
   }
   return {
     label: "Container",
-    color: "text-zinc-400 bg-zinc-500/10 border-zinc-500/20",
+    color: "text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-500/10 border-zinc-200 dark:border-zinc-500/20",
     icon: "box",
   };
 }
@@ -183,7 +183,12 @@ function parsePortTokens(portsStr?: string): string[] {
     });
 }
 
-export default function DockerTab({ socket, onExec }: DockerTabProps) {
+export default function DockerTab({
+  socket,
+  onExec,
+  result,
+  onRefresh,
+}: DockerTabProps) {
   const [containers, setContainers] = useState<ContainerInfo[] | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -204,48 +209,37 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
   const [inspectEnvFilter, setInspectEnvFilter] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadContainers = useCallback(
-    async (isManual = false) => {
-      if (isManual) setRefreshing(true);
-      try {
-        const res = await socket.listDocker();
-        if (res.available) {
-          setContainers(res.containers);
-          setSelectedContainer((prev) => {
-            if (!prev) return null;
-            const updated = res.containers.find(
-              (c) => c.id === prev.id || c.shortId === prev.shortId
-            );
-            return updated || prev;
-          });
-          setUnavailable(null);
-        } else {
-          setContainers(null);
-          setUnavailable(res.error);
-        }
-      } catch (e) {
-        setContainers(null);
-        setUnavailable(e instanceof Error ? e.message : "Docker query failed.");
-      } finally {
-        if (isManual) setRefreshing(false);
-      }
-    },
-    [socket]
-  );
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    let alive = true;
-    void (async () => {
-      if (alive) await loadContainers(false);
-    })();
-    const t = setInterval(() => {
-      if (alive) loadContainers(false);
-    }, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, [loadContainers]);
+    if (!result) {
+      setContainers(null);
+      setUnavailable(null);
+      return;
+    }
+    if (result.available) {
+      setContainers(result.containers);
+      setSelectedContainer((prev) => {
+        if (!prev) return null;
+        const updated = result.containers.find(
+          (c) => c.id === prev.id || c.shortId === prev.shortId
+        );
+        return updated || prev;
+      });
+      setUnavailable(null);
+    } else {
+      setContainers(null);
+      setUnavailable(result.error);
+    }
+  }, [result]);
 
   const loadInspect = useCallback(
     async (containerId: string) => {
@@ -298,7 +292,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
           id: c.id,
           text: `Container ${action === "restart" ? "restarted" : "stopped"} successfully.`,
         });
-        await loadContainers(false);
+        await onRefresh?.();
       } else {
         setActionNotice({
           id: c.id,
@@ -409,21 +403,19 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
   };
 
   return (
-    <div className="flex h-full flex-1 flex-col overflow-hidden bg-[#090b10] text-zinc-100">
+    <div className="flex h-full flex-1 flex-col overflow-hidden bg-zinc-50 dark:bg-[#090b10] text-zinc-900 dark:text-zinc-100">
       {/* Action Notification Toast */}
       {actionNotice && (
-        <div className="fixed top-4 right-6 z-50 flex items-center gap-2 rounded-xl border border-zinc-700/80 bg-zinc-900/95 px-4 py-2.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-4 right-6 z-50 flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2 font-mono text-xs text-zinc-800 dark:text-zinc-200">
           <span
             className={`h-2 w-2 rounded-full ${
               actionNotice.isError ? "bg-rose-500" : "bg-emerald-400"
             }`}
           />
-          <span className="text-xs font-medium text-zinc-200">
-            {actionNotice.text}
-          </span>
+          <span>{actionNotice.text}</span>
           <button
             onClick={() => setActionNotice(null)}
-            className="ml-2 text-zinc-500 hover:text-zinc-300"
+            className="ml-2 rounded p-0.5 text-zinc-400 dark:text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             ✕
           </button>
@@ -431,10 +423,10 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
       )}
 
       {/* Top Banner / Stats Header */}
-      <div className="shrink-0 border-b border-zinc-800/80 bg-[#0d1017] px-3 sm:px-6 py-3 sm:py-4 shadow-sm">
+      <div className="shrink-0 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0b0d10] px-3 sm:px-6 py-3 sm:py-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 border border-accent/30 text-accent shadow-xs">
+            <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 border border-accent/30 text-accent">
               <svg
                 width="18"
                 height="18"
@@ -453,16 +445,16 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-semibold tracking-tight text-white">
+                <h1 className="text-sm sm:text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
                   Docker Containers
                 </h1>
                 {containers && (
-                  <span className="rounded-full bg-zinc-800/80 px-2 py-0.5 font-mono text-[10px] text-zinc-400 border border-zinc-700/60">
+                  <span className="rounded-full bg-zinc-100 dark:bg-zinc-800/80 px-2 py-0.5 font-mono text-[10px] text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/60">
                     {containers.length} active
                   </span>
                 )}
               </div>
-              <p className="text-[11px] sm:text-xs text-zinc-400">
+              <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
                 Live container monitoring, resource telemetry & logs
               </p>
             </div>
@@ -471,20 +463,20 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
           {/* Aggregate Stat Cards */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {/* Running / Exited Card */}
-            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xs">
+            <div className="flex items-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 px-3 py-1.5 sm:px-3.5 sm:py-2">
               <div className="flex flex-col">
-                <span className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                <span className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                   Containers
                 </span>
                 <div className="flex items-center gap-1.5 font-mono">
-                  <span className="text-xs sm:text-sm font-bold text-emerald-400">
+                  <span className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
                     {stats.running}
                   </span>
                   <span className="text-xs text-zinc-500">running</span>
                   {stats.exited > 0 && (
                     <>
-                      <span className="text-zinc-600">·</span>
-                      <span className="text-xs text-zinc-400 font-semibold">
+                      <span className="text-zinc-300 dark:text-zinc-600">·</span>
+                      <span className="text-xs text-zinc-600 dark:text-zinc-400 font-semibold">
                         {stats.exited}
                       </span>
                       <span className="text-[11px] text-zinc-500">stopped</span>
@@ -495,16 +487,16 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             </div>
 
             {/* Total CPU Card */}
-            <div className="flex items-center gap-3 rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2 backdrop-blur-xs">
+            <div className="flex items-center gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 px-3.5 py-2">
               <div className="flex flex-col min-w-[90px]">
-                <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                <span className="text-[10px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                   Cluster CPU
                 </span>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm font-bold text-zinc-100">
+                  <span className="font-mono text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     {stats.cpuTotal}%
                   </span>
-                  <div className="h-1.5 w-12 overflow-hidden rounded-full bg-zinc-800">
+                  <div className="h-1.5 w-12 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
                         stats.cpuTotal > 80
@@ -521,14 +513,14 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             </div>
 
             {/* Images & Ports Card */}
-            <div className="hidden sm:flex items-center gap-3 rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2 backdrop-blur-xs">
+            <div className="hidden sm:flex items-center gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 px-3.5 py-2">
               <div className="flex flex-col">
-                <span className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                <span className="text-[10px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                   Images & Ports
                 </span>
-                <div className="flex items-center gap-2 font-mono text-xs text-zinc-300">
+                <div className="flex items-center gap-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">
                   <span>{stats.imagesCount} images</span>
-                  <span className="text-zinc-600">·</span>
+                  <span className="text-zinc-300 dark:text-zinc-600">·</span>
                   <span>{stats.portsCount} ports</span>
                 </div>
               </div>
@@ -536,9 +528,9 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
 
             {/* Refresh Button */}
             <button
-              onClick={() => loadContainers(true)}
+              onClick={handleRefresh}
               disabled={refreshing}
-              className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-300 shadow-xs transition-all hover:border-zinc-700 hover:bg-zinc-800 hover:text-white disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50"
               title="Refresh container stats now"
             >
               <svg
@@ -550,7 +542,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={refreshing ? "animate-spin text-accent" : "text-zinc-400"}
+                className={refreshing ? "animate-spin text-accent" : "text-zinc-400 dark:text-zinc-500"}
               >
                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                 <path d="M3 3v5h5" />
@@ -563,7 +555,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
         </div>
 
         {/* Toolbar: Search, Filters, Sort & View Mode */}
-        <div className="mt-3 sm:mt-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3 pt-2.5 sm:pt-3 border-t border-zinc-800/70">
+        <div className="mt-3 sm:mt-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3 pt-2.5 sm:pt-3 border-t border-zinc-200 dark:border-zinc-800/70">
           <div className="flex w-full md:w-auto flex-1 items-center gap-2 max-w-full md:max-w-md">
             <div className="relative flex-1">
               <svg
@@ -575,7 +567,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500"
               >
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
@@ -585,12 +577,12 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 placeholder="Search containers, IDs, images, ports…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 py-1.5 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none transition-colors focus:border-accent"
+                className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/80 py-1.5 pl-9 pr-8 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none transition-colors focus:border-accent"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-zinc-300"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-xs text-zinc-400 dark:text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                 >
                   ✕
                 </button>
@@ -600,13 +592,13 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
 
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 sm:gap-2.5">
             {/* Status Filter Pills */}
-            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-950/60 p-0.5 text-xs">
+            <div className="flex items-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950/60 p-0.5 text-xs">
               <button
                 onClick={() => setStatusFilter("all")}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                   statusFilter === "all"
-                    ? "bg-zinc-800 text-white shadow-xs font-semibold"
-                    : "text-zinc-400 hover:text-zinc-200"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold"
+                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                 }`}
               >
                 All ({containers?.length ?? 0})
@@ -615,8 +607,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 onClick={() => setStatusFilter("running")}
                 className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                   statusFilter === "running"
-                    ? "bg-zinc-800 text-emerald-400 shadow-xs font-semibold"
-                    : "text-zinc-400 hover:text-zinc-200"
+                    ? "bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 font-semibold"
+                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                 }`}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -627,8 +619,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                   onClick={() => setStatusFilter("exited")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                     statusFilter === "exited"
-                      ? "bg-zinc-800 text-white shadow-xs font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold"
+                      : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                   }`}
                 >
                   Exited ({stats.exited})
@@ -637,12 +629,12 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             </div>
 
             {/* Sort Selector */}
-            <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+            <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
               <span className="hidden sm:inline text-[11px]">Sort:</span>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="rounded-xl border border-zinc-800 bg-zinc-950/80 px-2 py-1 text-xs text-zinc-200 outline-none focus:border-accent"
+                className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/80 px-2 py-1 text-xs text-zinc-800 dark:text-zinc-200 outline-none focus:border-accent"
               >
                 <option value="status">Status (Running First)</option>
                 <option value="cpu">CPU Usage (Highest)</option>
@@ -652,13 +644,13 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             </div>
 
             {/* View Mode Toggle */}
-            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-950/60 p-0.5">
+            <div className="flex items-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950/60 p-0.5">
               <button
                 onClick={() => setViewMode("grid")}
                 className={`rounded-lg p-1.5 transition-colors ${
                   viewMode === "grid"
-                    ? "bg-zinc-800 text-white shadow-xs"
-                    : "text-zinc-500 hover:text-zinc-300"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                    : "text-zinc-400 dark:text-zinc-500 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                 }`}
                 title="Grid Card View"
                 aria-label="Grid Card View"
@@ -683,8 +675,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 onClick={() => setViewMode("table")}
                 className={`rounded-lg p-1.5 transition-colors ${
                   viewMode === "table"
-                    ? "bg-zinc-800 text-white shadow-xs"
-                    : "text-zinc-500 hover:text-zinc-300"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white"
+                    : "text-zinc-400 dark:text-zinc-500 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                 }`}
                 title="Table View"
                 aria-label="Table View"
@@ -712,7 +704,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
       {/* Main Containers Body */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         {unavailable ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-[#0d1017] p-12 text-center shadow-sm">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#0d1017] p-12 text-center">
             <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
               <svg
                 width="28"
@@ -729,15 +721,15 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
             </span>
-            <h3 className="mt-4 text-base font-semibold text-zinc-100">
+            <h3 className="mt-4 text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Docker Engine Unavailable
             </h3>
-            <p className="mt-1.5 max-w-md text-xs text-zinc-400 leading-relaxed">
+            <p className="mt-1.5 max-w-md text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
               {unavailable}
             </p>
             <button
-              onClick={() => loadContainers(true)}
-              className="mt-5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90"
+              onClick={handleRefresh}
+              className="mt-5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
             >
               Retry Connection
             </button>
@@ -748,22 +740,22 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
-                className="h-52 animate-pulse rounded-2xl border border-zinc-800/80 bg-[#0d1017] p-5"
+                className="h-52 animate-pulse rounded-2xl border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#0d1017] p-5"
               >
                 <div className="flex items-center justify-between">
-                  <div className="h-4 w-32 rounded bg-zinc-800" />
-                  <div className="h-4 w-16 rounded-full bg-zinc-800" />
+                  <div className="h-4 w-32 rounded bg-zinc-200 dark:bg-zinc-800" />
+                  <div className="h-4 w-16 rounded-full bg-zinc-200 dark:bg-zinc-800" />
                 </div>
-                <div className="mt-3 h-3 w-48 rounded bg-zinc-800/60" />
-                <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-zinc-900/60 p-3">
-                  <div className="h-6 rounded bg-zinc-800/40" />
-                  <div className="h-6 rounded bg-zinc-800/40" />
+                <div className="mt-3 h-3 w-48 rounded bg-zinc-100 dark:bg-zinc-800/60" />
+                <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 p-3">
+                  <div className="h-6 rounded bg-zinc-100 dark:bg-zinc-800/40" />
+                  <div className="h-6 rounded bg-zinc-100 dark:bg-zinc-800/40" />
                 </div>
-                <div className="mt-5 flex items-center justify-between border-t border-zinc-800/60 pt-3">
-                  <div className="h-3 w-20 rounded bg-zinc-800/40" />
+                <div className="mt-5 flex items-center justify-between border-t border-zinc-100 dark:border-zinc-800/60 pt-3">
+                  <div className="h-3 w-20 rounded bg-zinc-100 dark:bg-zinc-800/40" />
                   <div className="flex gap-2">
-                    <div className="h-6 w-14 rounded-lg bg-zinc-800" />
-                    <div className="h-6 w-14 rounded-lg bg-zinc-800" />
+                    <div className="h-6 w-14 rounded-lg bg-zinc-200 dark:bg-zinc-800" />
+                    <div className="h-6 w-14 rounded-lg bg-zinc-200 dark:bg-zinc-800" />
                   </div>
                 </div>
               </div>
@@ -771,8 +763,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
           </div>
         ) : filteredAndSorted.length === 0 ? (
           /* Empty Filter State */
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-[#0d1017] p-12 text-center shadow-sm">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-800/80 text-zinc-500">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#0d1017] p-12 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-800/80 text-zinc-400 dark:text-zinc-500">
               <svg
                 width="24"
                 height="24"
@@ -786,10 +778,10 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
               </svg>
             </span>
-            <h3 className="mt-4 text-sm font-semibold text-zinc-200">
+            <h3 className="mt-4 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
               No matching containers
             </h3>
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               {searchQuery
                 ? `No active containers match "${searchQuery}".`
                 : "There are no containers currently matching this filter."}
@@ -822,7 +814,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                     setSelectedContainer(c);
                     setModalTab("logs");
                   }}
-                  className="group relative flex cursor-pointer flex-col justify-between rounded-2xl border border-zinc-800/90 bg-[#0d1017] p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-zinc-700 hover:shadow-xl hover:shadow-black/40"
+                  className="group relative flex cursor-pointer flex-col justify-between rounded-lg border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0b0d10] p-4 transition-colors hover:bg-zinc-50 dark:hover:bg-[#12151c]"
                 >
                   <div>
                     {/* Header: Name, Status & Category Badge */}
@@ -830,13 +822,13 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                            className={`h-2 w-2 shrink-0 rounded-full ${
                               isRunning
-                                ? "bg-emerald-400 shadow-xs shadow-emerald-400/80 animate-pulse"
-                                : "bg-zinc-600"
+                                ? "bg-emerald-400 animate-pulse"
+                                : "bg-zinc-400 dark:bg-zinc-600"
                             }`}
                           />
-                          <h3 className="truncate font-mono text-sm font-bold text-zinc-100 group-hover:text-accent transition-colors">
+                          <h3 className="truncate font-mono text-sm font-bold text-zinc-900 dark:text-zinc-100 transition-colors">
                             {c.name || c.shortId}
                           </h3>
                         </div>
@@ -845,12 +837,12 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <span
                             onClick={(e) => copyToClipboard(c.id, c.id, e)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200 border border-zinc-700/60"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-zinc-100 dark:bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:text-zinc-400 transition-colors hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700/60"
                             title="Click to copy full container ID"
                           >
                             {c.shortId}
                             {copiedId === c.id ? (
-                              <span className="text-[9px] text-emerald-400 font-semibold">
+                              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold">
                                 copied
                               </span>
                             ) : (
@@ -882,8 +874,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                       <span
                         className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                           isRunning
-                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                            : "bg-zinc-800 text-zinc-400 border border-zinc-700/60"
+                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                            : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/60"
                         }`}
                       >
                         {isRunning ? "Running" : "Exited"}
@@ -891,10 +883,10 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                     </div>
 
                     {/* Image Name */}
-                    <div className="mt-2.5 flex items-center gap-1 font-mono text-[11px] text-zinc-400">
-                      <span className="text-zinc-500">Image:</span>
+                    <div className="mt-2.5 flex items-center gap-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <span className="text-zinc-400 dark:text-zinc-500">Image:</span>
                       <span
-                        className="truncate text-zinc-300 font-medium hover:text-white"
+                        className="truncate text-zinc-700 dark:text-zinc-300 font-medium"
                         title={c.image}
                       >
                         {c.image}
@@ -902,16 +894,16 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                     </div>
 
                     {/* Telemetry Box (CPU Usage + Memory) */}
-                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-2.5 font-mono text-[11px]">
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-950/60 p-2.5 font-mono text-[11px]">
                       {/* CPU Metric */}
                       <div>
-                        <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                        <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
                           <span>CPU</span>
                           <span className={`font-semibold ${cpuStyle.text}`}>
                             {c.cpuPct || "0.0%"}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${cpuStyle.bar}`}
                             style={{ width: `${Math.min(100, cpuVal)}%` }}
@@ -921,9 +913,9 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
 
                       {/* Memory Metric */}
                       <div>
-                        <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                        <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
                           <span>MEM</span>
-                          <span className="truncate font-semibold text-zinc-200">
+                          <span className="truncate font-semibold text-zinc-800 dark:text-zinc-200">
                             {c.memUsage ? c.memUsage.split("/")[0].trim() : "—"}
                           </span>
                         </div>
@@ -935,9 +927,9 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
 
                     {/* Ports & Uptime Details */}
                     <div className="mt-3 space-y-1.5">
-                      <div className="flex items-center gap-1 text-[11px] text-zinc-400">
-                        <span className="text-zinc-500">Status:</span>
-                        <span className="truncate text-zinc-300">{c.status}</span>
+                      <div className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className="text-zinc-400 dark:text-zinc-500">Status:</span>
+                        <span className="truncate text-zinc-700 dark:text-zinc-300">{c.status}</span>
                       </div>
 
                       {/* Port Badges */}
@@ -947,12 +939,12 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                             <span
                               key={pIdx}
                               onClick={(e) => copyToClipboard(p, `p-${c.id}-${pIdx}`, e)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-zinc-800/70 px-1.5 py-0.5 font-mono text-[10px] text-sky-400 border border-sky-500/20 hover:bg-sky-500/10"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-sky-50 dark:bg-zinc-800/70 px-1.5 py-0.5 font-mono text-[10px] text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-500/20 hover:bg-sky-100 dark:hover:bg-sky-500/10 transition-colors"
                               title="Click to copy port"
                             >
                               <span>{p}</span>
                               {copiedId === `p-${c.id}-${pIdx}` && (
-                                <span className="text-[9px] text-emerald-400">✓</span>
+                                <span className="text-[9px] text-emerald-600 dark:text-emerald-400">✓</span>
                               )}
                             </span>
                           ))}
@@ -962,7 +954,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                   </div>
 
                   {/* Action Bar Footer */}
-                  <div className="mt-4 flex items-center justify-between border-t border-zinc-800/80 pt-3">
+                  <div className="mt-4 flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800/80 pt-3">
                     <div className="flex items-center gap-1 text-xs font-medium text-accent hover:underline">
                       <svg
                         width="12"
@@ -987,7 +979,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                       <button
                         onClick={(e) => handleContainerAction(c, "restart", e)}
                         disabled={!!isActionLoading}
-                        className="rounded-lg border border-zinc-800 bg-zinc-900/80 p-1.5 text-zinc-400 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+                        className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-1.5 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-40"
                         title="Restart container"
                       >
                         <svg
@@ -1016,7 +1008,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                           setModalTab("inspect");
                           loadInspect(c.id);
                         }}
-                        className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
+                        className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         title="Inspect container configuration"
                       >
                         Inspect
@@ -1054,11 +1046,11 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
           </div>
         ) : (
           /* Table View */
-          <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1017] shadow-md">
+          <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0b0d10]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-800 bg-zinc-950/80 font-mono text-[11px] text-zinc-400 uppercase tracking-wider">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/80 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
                     <th className="px-5 py-3.5">Container</th>
                     <th className="px-4 py-3.5">Image</th>
                     <th className="px-4 py-3.5">Status</th>
@@ -1068,7 +1060,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                     <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/60 font-mono">
+                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800/60 font-mono">
                   {filteredAndSorted.map((c) => {
                     const isRunning =
                       c.state === "running" || c.status.toLowerCase().startsWith("up");
@@ -1084,28 +1076,28 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                           setSelectedContainer(c);
                           setModalTab("logs");
                         }}
-                        className="cursor-pointer transition-colors hover:bg-zinc-900/60"
+                        className="cursor-pointer transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
                       >
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`h-2 w-2 shrink-0 rounded-full ${
                                 isRunning
-                                  ? "bg-emerald-400 shadow-xs shadow-emerald-400/80 animate-pulse"
-                                  : "bg-zinc-600"
+                                  ? "bg-emerald-400 animate-pulse"
+                                  : "bg-zinc-400 dark:bg-zinc-600"
                               }`}
                             />
                             <div>
-                              <div className="font-bold text-zinc-100 hover:text-accent">
+                              <div className="font-bold text-zinc-900 dark:text-zinc-100">
                                 {c.name || c.shortId}
                               </div>
-                              <div className="text-[10px] text-zinc-500 font-mono">
+                              <div className="text-[10px] text-zinc-400 dark:text-zinc-500 font-mono">
                                 {c.shortId}
                               </div>
                             </div>
                           </div>
                         </td>
-                        <td className="max-w-[220px] truncate px-4 py-3.5 text-zinc-300">
+                        <td className="max-w-[220px] truncate px-4 py-3.5 text-zinc-700 dark:text-zinc-300">
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`rounded px-1.5 py-0.2 text-[9px] font-semibold uppercase border ${category.color}`}
@@ -1121,8 +1113,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                           <span
                             className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                               isRunning
-                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                : "bg-zinc-800 text-zinc-400 border border-zinc-700/60"
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/60"
                             }`}
                           >
                             {c.status}
@@ -1133,7 +1125,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                             <span className={`font-semibold ${cpuStyle.text}`}>
                               {c.cpuPct || "0.0%"}
                             </span>
-                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-800">
+                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                               <div
                                 className={`h-full rounded-full ${cpuStyle.bar}`}
                                 style={{ width: `${Math.min(100, cpuVal)}%` }}
@@ -1141,7 +1133,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 text-zinc-300">
+                        <td className="px-4 py-3.5 text-zinc-700 dark:text-zinc-300">
                           <span className="truncate">{c.memUsage || "—"}</span>
                         </td>
                         <td className="max-w-[180px] px-4 py-3.5">
@@ -1150,13 +1142,13 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                               portTokens.map((p, pIdx) => (
                                 <span
                                   key={pIdx}
-                                  className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-sky-400 border border-sky-500/20"
+                                  className="rounded bg-sky-50 dark:bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-500/20"
                                 >
                                   {p}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-zinc-600">—</span>
+                              <span className="text-zinc-400 dark:text-zinc-600">—</span>
                             )}
                           </div>
                         </td>
@@ -1170,7 +1162,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                                 setSelectedContainer(c);
                                 setModalTab("logs");
                               }}
-                              className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
+                              className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 px-2 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                             >
                               Logs
                             </button>
@@ -1180,7 +1172,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                                 setModalTab("inspect");
                                 loadInspect(c.id);
                               }}
-                              className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
+                              className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 px-2 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                             >
                               Inspect
                             </button>
@@ -1204,17 +1196,17 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
 
       {/* Container Details & Logs Modal */}
       {selectedContainer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="flex h-full sm:h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-2xl border-0 sm:border border-zinc-800 bg-zinc-900 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-0 sm:p-4 animate-in fade-in duration-150">
+          <div className="flex h-full sm:h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-lg border-0 sm:border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0b0d10]">
             {/* Modal Header Tabs */}
-            <div className="flex shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-3 sm:px-5 py-2.5 sm:py-3">
+            <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 px-3 sm:px-5 py-2.5 sm:py-3">
               <div className="flex items-center gap-2 font-mono text-xs">
                 <button
                   onClick={() => setModalTab("logs")}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-colors ${
                     modalTab === "logs"
-                      ? "bg-zinc-800 text-white font-semibold shadow-xs"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold"
+                      : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                   }`}
                 >
                   <svg
@@ -1239,8 +1231,8 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-colors ${
                     modalTab === "inspect"
-                      ? "bg-zinc-800 text-white font-semibold shadow-xs"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold"
+                      : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
                   }`}
                 >
                   <svg
@@ -1286,7 +1278,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 </button>
                 <button
                   onClick={() => setSelectedContainer(null)}
-                  className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                  className="rounded-lg p-1.5 text-zinc-400 dark:text-zinc-500 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
                   aria-label="Close modal"
                 >
                   <svg
@@ -1321,7 +1313,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                 />
               ) : (
                 /* Enhanced Inspect View */
-                <div className="h-full overflow-auto bg-[#0a0c10] p-6 font-mono text-xs text-zinc-300">
+                <div className="h-full overflow-auto bg-zinc-50 dark:bg-[#0a0c10] p-6 font-mono text-xs text-zinc-700 dark:text-zinc-300">
                   {inspectLoading ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-500">
                       <svg
@@ -1350,22 +1342,22 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                     <div className="space-y-6 max-w-4xl">
                       {/* Overview */}
                       <div>
-                        <h4 className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                        <h4 className="text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                           Overview
                         </h4>
-                        <div className="mt-2 grid grid-cols-[140px_1fr] gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
-                          <span className="text-zinc-500">Full ID:</span>
-                          <span className="break-all text-zinc-200">
+                        <div className="mt-2 grid grid-cols-[140px_1fr] gap-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-4">
+                          <span className="text-zinc-400 dark:text-zinc-500">Full ID:</span>
+                          <span className="break-all text-zinc-800 dark:text-zinc-200">
                             {inspectData.Id}
                           </span>
-                          <span className="text-zinc-500">Image:</span>
-                          <span className="break-all text-zinc-200">
+                          <span className="text-zinc-400 dark:text-zinc-500">Image:</span>
+                          <span className="break-all text-zinc-800 dark:text-zinc-200">
                             {inspectData.Config?.Image || inspectData.Image}
                           </span>
-                          <span className="text-zinc-500">Created:</span>
-                          <span className="text-zinc-200">{inspectData.Created}</span>
-                          <span className="text-zinc-500">Command:</span>
-                          <span className="break-all text-zinc-200 font-mono">
+                          <span className="text-zinc-400 dark:text-zinc-500">Created:</span>
+                          <span className="text-zinc-800 dark:text-zinc-200">{inspectData.Created}</span>
+                          <span className="text-zinc-400 dark:text-zinc-500">Command:</span>
+                          <span className="break-all text-zinc-800 dark:text-zinc-200 font-mono">
                             {Array.isArray(inspectData.Config?.Cmd)
                               ? inspectData.Config.Cmd.join(" ")
                               : inspectData.Config?.Cmd || "—"}
@@ -1377,24 +1369,24 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                       {Array.isArray(inspectData.Mounts) &&
                         inspectData.Mounts.length > 0 && (
                           <div>
-                            <h4 className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                            <h4 className="text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                               Mounts & Volumes ({inspectData.Mounts.length})
                             </h4>
-                            <div className="mt-2 space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
+                            <div className="mt-2 space-y-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-4">
                               {inspectData.Mounts.map(
                                 (m: MountInfo, idx: number) => (
                                   <div
                                     key={idx}
-                                    className="flex items-center gap-2 text-zinc-200"
+                                    className="flex items-center gap-2 text-zinc-800 dark:text-zinc-200"
                                   >
-                                    <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                    <span className="rounded bg-zinc-100 dark:bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:text-zinc-400">
                                       {m.Type || "mount"}
                                     </span>
                                     <span>{m.Source}</span>
-                                    <span className="text-zinc-500">→</span>
+                                    <span className="text-zinc-400 dark:text-zinc-500">→</span>
                                     <span className="text-accent">{m.Destination}</span>
                                     {m.RW !== undefined && (
-                                      <span className="text-[10px] text-zinc-500">
+                                      <span className="text-[10px] text-zinc-400 dark:text-zinc-500">
                                         ({m.RW ? "rw" : "ro"})
                                       </span>
                                     )}
@@ -1410,7 +1402,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                         inspectData.Config.Env.length > 0 && (
                           <div>
                             <div className="flex items-center justify-between">
-                              <h4 className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                              <h4 className="text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                                 Environment Variables ({inspectData.Config.Env.length})
                               </h4>
                               <input
@@ -1418,10 +1410,10 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                                 placeholder="Filter env keys…"
                                 value={inspectEnvFilter}
                                 onChange={(e) => setInspectEnvFilter(e.target.value)}
-                                className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200 placeholder-zinc-500 outline-none focus:border-accent"
+                                className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-900 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-accent"
                               />
                             </div>
-                            <div className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
+                            <div className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-4">
                               {inspectData.Config.Env.filter((env) =>
                                 inspectEnvFilter
                                   ? env.toLowerCase().includes(inspectEnvFilter.toLowerCase())
@@ -1432,10 +1424,10 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                                 const v = eqIdx !== -1 ? env.slice(eqIdx + 1) : "";
                                 return (
                                   <div key={idx} className="break-all font-mono">
-                                    <span className="text-sky-400 font-medium">
+                                    <span className="text-sky-600 dark:text-sky-400 font-medium">
                                       {k}=
                                     </span>
-                                    <span className="text-emerald-400">{v}</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400">{v}</span>
                                   </div>
                                 );
                               })}
@@ -1446,7 +1438,7 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                       {/* Network Settings */}
                       {inspectData.NetworkSettings?.Networks && (
                         <div>
-                          <h4 className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                          <h4 className="text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase">
                             Networks
                           </h4>
                           <div className="mt-2 grid grid-cols-2 gap-3">
@@ -1458,12 +1450,12 @@ export default function DockerTab({ socket, onExec }: DockerTabProps) {
                             ).map(([netName, net]) => (
                               <div
                                 key={netName}
-                                className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4"
+                                className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-4"
                               >
-                                <span className="font-semibold text-zinc-100">
+                                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                                   {netName}
                                 </span>
-                                <div className="mt-2 space-y-1 text-zinc-400 text-[11px]">
+                                <div className="mt-2 space-y-1 text-zinc-500 dark:text-zinc-400 text-[11px]">
                                   <div>IP: {net.IPAddress || "—"}</div>
                                   <div>Gateway: {net.Gateway || "—"}</div>
                                   <div>Mac: {net.MacAddress || "—"}</div>

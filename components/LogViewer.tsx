@@ -461,9 +461,9 @@ export default function LogViewer({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-zinc-900 text-zinc-100 shadow-xl dark:border-zinc-800">
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#0b0d10] text-zinc-100">
       {/* Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-zinc-800 bg-zinc-950/80 px-3 sm:px-4 py-2 sm:py-3 backdrop-blur-sm">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-zinc-800 bg-[#07090d] px-3 sm:px-4 py-2 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
             <svg
@@ -728,7 +728,7 @@ export default function LogViewer({
 
             {/* Time Range Popover Dropdown */}
             {showTimePicker && (
-              <div className="absolute right-0 top-full z-50 mt-1.5 w-[calc(100vw-2rem)] max-w-xs sm:w-80 rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl backdrop-blur-md">
+              <div className="absolute right-0 top-full z-50 mt-1.5 w-[calc(100vw-2rem)] max-w-xs sm:w-80 rounded-lg border border-zinc-700 bg-zinc-950 p-3.5">
                 <div className="flex items-center justify-between border-b border-zinc-800 pb-2 text-[11px] font-medium text-zinc-300">
                   <span className="flex items-center gap-1.5">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

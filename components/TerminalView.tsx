@@ -193,7 +193,7 @@ export default function TerminalView({
     });
   }, [active]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return <div ref={containerRef} className="h-full w-full bg-white dark:bg-[#0c0e12]" />;
 }
 
 function safeFit(fit: any, term: any): { cols: number; rows: number } {

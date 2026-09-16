@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#090b10",
+  themeColor: "#0b0d10",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -45,7 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#090b10] text-zinc-100 selection:bg-accent/30 selection:text-accent">
+      <body className="min-h-full flex flex-col bg-zinc-100 text-zinc-900 selection:bg-accent/30 selection:text-accent dark:bg-[#0b0d10] dark:text-zinc-100 font-sans antialiased">
         {children}
       </body>
     </html>
