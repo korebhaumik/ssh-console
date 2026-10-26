@@ -1,0 +1,50 @@
+[package]
+name = "ssh-console"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Native macOS SSH, Docker and telemetry console"
+license = "MIT"
+default-run = "ssh-console"
+
+[dependencies]
+anyhow = "1"
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+russh = "=0.64.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+vt100 = "0.18.1"
+# Log patterns need Unicode case folding, digits and whitespace, but no Unicode
+# property-name tables (scripts, ages, blocks). Keep the optimized match engines.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+directories = "6"
+rfd = "0.15"
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+unused_must_use = "deny"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[features]
+qa = ["dep:image"]
+
+[dependencies.image]
+version = "0.25"
+default-features = false
+features = ["png"]
+optional = true

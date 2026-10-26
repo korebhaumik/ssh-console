@@ -1,0 +1,531 @@
+use crate::{model::*, store};
+use anyhow::{Context, Result, bail};
+use russh::{
+    ChannelMsg, Disconnect, client,
+    keys::{PrivateKeyWithHashAlg, decode_secret_key},
+};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tokio::{
+    sync::mpsc,
+    task::JoinSet,
+    time::{interval, timeout},
+};
+
+pub enum Command {
+    Open {
+        id: u64,
+        container: Option<String>,
+        cols: u16,
+        rows: u16,
+    },
+    Input(u64, Vec<u8>),
+    Resize(u64, u16, u16),
+    Close(u64),
+    Docker,
+    Inspect(String),
+    Action(String, String),
+    Logs {
+        request: u64,
+        container: String,
+        options: LogsOptions,
+    },
+    Disconnect,
+}
+pub enum Event {
+    Connected,
+    Error(String),
+    Disconnected(String),
+    Data(u64, Vec<u8>),
+    ShellClosed(u64, String),
+    Metrics(Result<Metrics, String>),
+    Docker(Result<Vec<Container>, String>),
+    Inspect(String, Result<serde_json::Value, String>),
+    Action(String, Result<String, String>),
+    Logs(u64, Result<String, String>),
+}
+#[derive(Clone)]
+struct Events {
+    tx: mpsc::Sender<Event>,
+    context: eframe::egui::Context,
+}
+impl Events {
+    async fn send(&self, event: Event) {
+        if self.tx.send(event).await.is_ok() {
+            self.context.request_repaint();
+        }
+    }
+}
+pub struct Backend {
+    pub tx: mpsc::UnboundedSender<Command>,
+    pub rx: mpsc::Receiver<Event>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Backend {
+    pub fn connect(
+        runtime: &tokio::runtime::Runtime,
+        connect: Connect,
+        context: eframe::egui::Context,
+    ) -> Self {
+        let (tx, commands) = mpsc::unbounded_channel();
+        let (event_tx, rx) = mpsc::channel(1024);
+        let events = Events {
+            tx: event_tx,
+            context,
+        };
+        let task = runtime.spawn(async move {
+            match timeout(Duration::from_secs(15), authenticate(connect)).await {
+                Ok(Ok(session)) => run(session, commands, events).await,
+                Ok(Err(err)) => events.send(Event::Error(format!("{err:#}"))).await,
+                Err(_) => {
+                    events
+                        .send(Event::Error("Connection timed out after 15 seconds".into()))
+                        .await
+                }
+            }
+        });
+        Self { tx, rx, task }
+    }
+    pub fn send(&self, command: Command) {
+        let _ = self.tx.send(command);
+    }
+}
+impl Drop for Backend {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Command::Disconnect);
+        // Abort pending authentication immediately. Dropping the supervisor also
+        // drops its JoinSet, which aborts every shell/poll task and releases SSH handles.
+        self.task.abort();
+    }
+}
+
+struct HostVerifier {
+    host: String,
+    path: std::path::PathBuf,
+}
+impl client::Handler for HostVerifier {
+    type Error = anyhow::Error;
+    async fn check_server_key(
+        &mut self,
+        key: &russh::keys::PublicKeyOrCertificate,
+    ) -> Result<bool> {
+        let fingerprint = key
+            .public_key()
+            .fingerprint(russh::keys::HashAlg::Sha256)
+            .to_string();
+        store::verify_host(&self.path, &self.host, &fingerprint)?;
+        Ok(true)
+    }
+}
+type Session = client::Handle<HostVerifier>;
+
+async fn authenticate(connect: Connect) -> Result<Session> {
+    authenticate_with_store(connect, store::data_dir().join("known_hosts.json")).await
+}
+
+async fn authenticate_with_store(connect: Connect, path: std::path::PathBuf) -> Result<Session> {
+    let config = Arc::new(client::Config {
+        keepalive_interval: Some(Duration::from_secs(10)),
+        keepalive_max: 3,
+        ..Default::default()
+    });
+    let verifier = HostVerifier {
+        host: format!("[{}]:{}", connect.host, connect.port),
+        path,
+    };
+    let mut session = client::connect(config, (connect.host.as_str(), connect.port), verifier)
+        .await
+        .context("SSH connection failed")?;
+    let credentials = &connect.credentials;
+    let auth = if !credentials.private_key.is_empty() {
+        let key = decode_secret_key(
+            &credentials.private_key,
+            (!credentials.passphrase.is_empty()).then_some(credentials.passphrase.as_str()),
+        )
+        .context("Invalid private key or passphrase")?;
+        let hash = session.best_supported_rsa_hash().await?.flatten();
+        session
+            .authenticate_publickey(
+                connect.username,
+                PrivateKeyWithHashAlg::new(Arc::new(key), hash),
+            )
+            .await?
+    } else {
+        session
+            .authenticate_password(connect.username, credentials.password.clone())
+            .await?
+    };
+    if !auth.success() {
+        bail!("Authentication failed. Check the username and credentials.");
+    }
+    Ok(session)
+}
+
+#[derive(Debug)]
+struct ExecResult {
+    out: String,
+    stderr: String,
+    code: u32,
+}
+async fn exec(session: &Session, command: &str, seconds: u64) -> Result<ExecResult> {
+    let mut channel = timeout(Duration::from_secs(8), session.channel_open_session())
+        .await
+        .context("SSH channel timed out")??;
+    let result = timeout(Duration::from_secs(seconds), async {
+        channel.exec(true, command).await?;
+        channel.eof().await?;
+        let (mut out, mut stderr) = (Vec::new(), Vec::new());
+        let mut code = None;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => out.extend_from_slice(&data),
+                ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Failure => bail!("Server rejected command"),
+                _ => {}
+            }
+            if out.len() + stderr.len() > 32 * 1024 * 1024 {
+                bail!("Command output exceeds 32 MiB");
+            }
+        }
+        Ok(ExecResult {
+            out: String::from_utf8_lossy(&out).into(),
+            stderr: String::from_utf8_lossy(&stderr).into(),
+            code: code.unwrap_or(255),
+        })
+    })
+    .await;
+    let _ = channel.close().await;
+    result.context("Remote command timed out")?
+}
+
+async fn metrics(session: &Session) -> Result<Metrics> {
+    let first = exec(session, "cat /proc/stat | head -5", 8).await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let second = exec(session, METRICS_COMMAND, 8).await?;
+    parse_metrics(&first.out, &second.out)
+}
+async fn docker(session: &Session) -> Result<Vec<Container>> {
+    let (ps, stats) = tokio::join!(
+        exec(session, "docker ps --format '{{json .}}'", 12),
+        exec(
+            session,
+            "docker stats --no-stream --format '{{json .}}'",
+            12
+        )
+    );
+    let ps = ps?;
+    if ps.code != 0 {
+        let error = if ps.stderr.is_empty() {
+            ps.out
+        } else {
+            ps.stderr
+        };
+        if error.contains("not found") {
+            bail!("Docker is not installed on this host.");
+        }
+        bail!("{}", error.chars().take(300).collect::<String>());
+    }
+    Ok(parse_containers(
+        &ps.out,
+        &stats.map(|s| s.out).unwrap_or_default(),
+    ))
+}
+fn message<T>(r: Result<T>) -> Result<T, String> {
+    r.map_err(|e| format!("{e:#}"))
+}
+
+enum ShellCommand {
+    Input(Vec<u8>),
+    Resize(u16, u16),
+    Close,
+}
+async fn shell(
+    session: Arc<Session>,
+    id: u64,
+    container: Option<String>,
+    cols: u16,
+    rows: u16,
+    mut commands: mpsc::UnboundedReceiver<ShellCommand>,
+    events: Events,
+) {
+    let result = async {
+        let mut channel = timeout(Duration::from_secs(8), session.channel_open_session()).await??;
+        channel.request_pty(true, "xterm-256color", cols as u32, rows as u32, 0, 0, &[]).await?;
+        if let Some(container) = container { channel.exec(true, docker_shell(&container)?).await?; }
+        else { channel.request_shell(true).await?; }
+        loop {
+            tokio::select! {
+                msg = channel.wait() => match msg {
+                    Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => events.send(Event::Data(id, data.to_vec())).await,
+                    Some(ChannelMsg::Failure) => bail!("Server rejected shell or PTY request"),
+                    Some(ChannelMsg::Close) | None => break,
+                    _ => {},
+                },
+                cmd = commands.recv() => match cmd {
+                    Some(ShellCommand::Input(data)) => channel.data(data.as_slice()).await?,
+                    Some(ShellCommand::Resize(cols, rows)) => channel.window_change(cols as u32, rows as u32, 0, 0).await?,
+                    Some(ShellCommand::Close) | None => { let _ = channel.close().await; break; },
+                }
+            }
+        }
+        Ok::<_, anyhow::Error>(())
+    }.await;
+    events
+        .send(Event::ShellClosed(
+            id,
+            result
+                .err()
+                .map(|e| format!("{e:#}"))
+                .unwrap_or_else(|| "session closed".into()),
+        ))
+        .await;
+}
+
+async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, events: Events) {
+    let session = Arc::new(session);
+    let mut tasks = JoinSet::new();
+    let mut shells = HashMap::new();
+    events.send(Event::Connected).await;
+    let (s, e) = (session.clone(), events.clone());
+    tasks.spawn(async move {
+        let mut tick = interval(Duration::from_secs(3));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            e.send(Event::Metrics(message(metrics(&s).await))).await;
+        }
+    });
+    let (s, e) = (session.clone(), events.clone());
+    tasks.spawn(async move {
+        let mut tick = interval(Duration::from_secs(5));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            e.send(Event::Docker(message(docker(&s).await))).await;
+        }
+    });
+    let mut health = interval(Duration::from_secs(1));
+    let reason = loop {
+        tokio::select! {
+            _ = health.tick() => if session.is_closed() { break "SSH connection closed by remote host"; },
+            _ = tasks.join_next(), if !tasks.is_empty() => {},
+            command = commands.recv() => {
+                let Some(command) = command else { break "Disconnected"; };
+                let (s, e) = (session.clone(), events.clone());
+                match command {
+                    Command::Disconnect => break "Disconnected",
+                    Command::Open { id, container, cols, rows } => {
+                        let (tx, rx) = mpsc::unbounded_channel();
+                        if let Some(old) = shells.insert(id, tx) { let _ = old.send(ShellCommand::Close); }
+                        tasks.spawn(shell(s, id, container, cols, rows, rx, e));
+                    },
+                    Command::Input(id, data) => if let Some(tx) = shells.get(&id) { let _ = tx.send(ShellCommand::Input(data)); },
+                    Command::Resize(id, cols, rows) => if let Some(tx) = shells.get(&id) { let _ = tx.send(ShellCommand::Resize(cols, rows)); },
+                    Command::Close(id) => if let Some(tx) = shells.remove(&id) { let _ = tx.send(ShellCommand::Close); },
+                    Command::Docker => { tasks.spawn(async move { e.send(Event::Docker(message(docker(&s).await))).await; }); },
+                    Command::Inspect(id) => { tasks.spawn(async move {
+                        let result = async {
+                            let r = exec(&s, &format!("docker inspect {}", container_id(&id)?), 15).await?;
+                            if r.code != 0 { bail!("{}", r.stderr); }
+                            let value: serde_json::Value = serde_json::from_str(&r.out)?;
+                            Ok(value.as_array().and_then(|a| a.first()).cloned().unwrap_or(value))
+                        }.await;
+                        e.send(Event::Inspect(id, message(result))).await;
+                    }); },
+                    Command::Action(id, action) => { tasks.spawn(async move {
+                        let result = async {
+                            if action != "restart" && action != "stop" { bail!("Invalid container action"); }
+                            let r = exec(&s, &format!("docker {action} {}", container_id(&id)?), 30).await?;
+                            if r.code != 0 { bail!("{}", r.stderr); }
+                            Ok(format!("Container {action} completed"))
+                        }.await;
+                        e.send(Event::Action(id, message(result))).await;
+                        e.send(Event::Docker(message(docker(&s).await))).await;
+                    }); },
+                    Command::Logs { request, container, options } => { tasks.spawn(async move {
+                        let result = async {
+                            let r = exec(&s, &logs_command(&container, &options)?, 15).await?;
+                            if r.code != 0 { bail!("{}", if r.out.is_empty() { r.stderr } else { r.out }); }
+                            Ok(r.out)
+                        }.await;
+                        e.send(Event::Logs(request, message(result))).await;
+                    }); },
+                }
+            }
+        }
+    };
+    tasks.abort_all();
+    let _ = timeout(
+        Duration::from_secs(2),
+        session.disconnect(Disconnect::ByApplication, reason, "en"),
+    )
+    .await;
+    events.send(Event::Disconnected(reason.into())).await;
+}
+
+#[cfg(test)]
+#[path = "../tests/support/server.rs"]
+mod fixture;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(dir: &std::path::Path, name: &str, pass: &str) -> String {
+        let path = dir.join(name);
+        assert!(
+            std::process::Command::new("/usr/bin/ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", pass, "-f"])
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        std::fs::read_to_string(path).unwrap()
+    }
+    async fn next(rx: &mut mpsc::Receiver<Event>) -> Event {
+        timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("SSH event timed out")
+            .expect("SSH worker ended")
+    }
+    #[tokio::test]
+    async fn ssh_password_key_auth_multiplexing_and_remote_commands() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let host_key = key(dir.path(), "host", "");
+        let (port, fixture, server) = fixture::start(&host_key).await?;
+        let credentials = || Credentials {
+            password: "fixture-password".into(),
+            private_key: String::new(),
+            passphrase: String::new(),
+        };
+        let connect = |credentials| Connect {
+            host: "127.0.0.1".into(),
+            port,
+            username: "tester".into(),
+            credentials,
+        };
+        let hosts = dir.path().join("known.json");
+        let mut wrong = credentials();
+        wrong.password = "wrong".into();
+        assert!(
+            authenticate_with_store(connect(wrong), hosts.clone())
+                .await
+                .is_err()
+        );
+        let session = authenticate_with_store(connect(credentials()), hosts.clone()).await?;
+        let output = exec(&session, "stderr-test", 3).await?;
+        assert_eq!(output.code, 7);
+        assert_eq!(output.stderr, "test error");
+        let encrypted = key(dir.path(), "client", "secret-passphrase");
+        let key_credentials = Credentials {
+            private_key: encrypted,
+            passphrase: "secret-passphrase".into(),
+            password: String::new(),
+        };
+        let key_session = authenticate_with_store(connect(key_credentials), hosts.clone()).await?;
+        key_session
+            .disconnect(Disconnect::ByApplication, "done", "")
+            .await?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (event_tx, mut events) = mpsc::channel(1024);
+        let worker = tokio::spawn(run(
+            session,
+            rx,
+            Events {
+                tx: event_tx,
+                context: eframe::egui::Context::default(),
+            },
+        ));
+        assert!(matches!(next(&mut events).await, Event::Connected));
+        for id in [1, 2] {
+            tx.send(Command::Open {
+                id,
+                container: None,
+                cols: 80,
+                rows: 24,
+            })?;
+        }
+        tx.send(Command::Resize(1, 120, 40))?;
+        tx.send(Command::Input(2, "hello 界\r".as_bytes().to_vec()))?;
+        tx.send(Command::Logs {
+            request: 42,
+            container: "abc123def456".into(),
+            options: LogsOptions {
+                tail: 500,
+                timestamps: true,
+                since: "1h".into(),
+                ..Default::default()
+            },
+        })?;
+        tx.send(Command::Inspect("abc123def456".into()))?;
+        tx.send(Command::Action("abc123def456".into(), "restart".into()))?;
+        tx.send(Command::Open {
+            id: 3,
+            container: Some("abc123def456".into()),
+            cols: 90,
+            rows: 30,
+        })?;
+        let (
+            mut echoed,
+            mut docker_shell,
+            mut logs,
+            mut inspect,
+            mut action,
+            mut metrics,
+            mut docker,
+        ) = (false, false, false, false, false, false, false);
+        for _ in 0..40 {
+            match next(&mut events).await {
+                Event::Data(2, data) if String::from_utf8_lossy(&data).contains("hello 界") => {
+                    echoed = true
+                }
+                Event::Data(3, data)
+                    if String::from_utf8_lossy(&data).contains("root@container") =>
+                {
+                    docker_shell = true
+                }
+                Event::Logs(42, Ok(text)) => {
+                    assert!(text.contains("retrying upstream"));
+                    logs = true;
+                }
+                Event::Inspect(_, Ok(value)) => {
+                    assert_eq!(value["Config"]["Image"], "nginx:alpine");
+                    inspect = true;
+                }
+                Event::Action(_, Ok(_)) => action = true,
+                Event::Metrics(Ok(m)) => {
+                    assert_eq!(m.hostname, "fixture-vm");
+                    metrics = true;
+                }
+                Event::Docker(Ok(c)) => {
+                    assert_eq!(c[0].cpu, "2.1%");
+                    docker = true;
+                }
+                Event::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+            if echoed && docker_shell && logs && inspect && action && metrics && docker {
+                break;
+            }
+        }
+        assert!(echoed && docker_shell && logs && inspect && action && metrics && docker);
+        assert!(
+            fixture
+                .received
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|s| s == "resize:120x40")
+        );
+        tx.send(Command::Close(1))?;
+        loop {
+            if matches!(next(&mut events).await, Event::ShellClosed(1, _)) {
+                break;
+            }
+        }
+        tx.send(Command::Disconnect)?;
+        timeout(Duration::from_secs(3), worker).await??;
+        server.abort();
+        Ok(())
+    }
+}
