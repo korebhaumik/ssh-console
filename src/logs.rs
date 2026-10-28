@@ -4,7 +4,7 @@ use crate::{
     ssh::{Backend, Command},
     terminal,
 };
-use eframe::egui::{self, Color32, FontId, RichText};
+use eframe::egui::{self, Color32, RichText};
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -12,6 +12,9 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
+
+mod details;
+mod view;
 
 static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").unwrap());
 static TIMESTAMP: LazyLock<Regex> = LazyLock::new(|| {
@@ -101,6 +104,7 @@ pub struct Logs {
     live: bool,
     autoscroll: bool,
     wrap: bool,
+    syntax_tint: bool,
     numbers: bool,
     time_preset: String,
     draft_since: String,
@@ -113,8 +117,44 @@ pub struct Logs {
     visible: Vec<usize>,
     filter_key: Option<(String, String)>,
     level_counts: [usize; 4],
+    scroll_to_top: bool,
 }
 impl Logs {
+    #[cfg(any(test, feature = "qa"))]
+    pub fn qa_expanded(&mut self) {
+        self.wrap = true;
+        let resources = serde_json::json!({"event":"resources", "rssBytes":77090816,
+            "extraction":{"active":0,"queued":0},
+            "streams":{"active":0,"cachedBytes":31322603,"paused":0,"preparing":0}});
+        self.receive(Ok(format!("2026-10-26T10:00:01.000Z INFO Worker started\n2026-10-26T10:00:02.000Z {}\n2026-10-26T10:00:03.000Z {resources}", "INFO Downloading container layers from the registry; this long message wraps inside the console while keeping timestamps and severity aligned. ".repeat(2))));
+        self.expanded.insert(2);
+    }
+
+    #[cfg(any(test, feature = "qa"))]
+    pub fn qa_reference(&mut self) {
+        let newest = chrono::NaiveDate::from_ymd_opt(2026, 10, 26)
+            .unwrap()
+            .and_hms_milli_opt(14, 51, 21, 205)
+            .unwrap()
+            .and_local_timezone(chrono::Local)
+            .earliest()
+            .unwrap();
+        let payload = r#"{"event":"resources","rssBytes":69910528,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}"#;
+        self.receive(Ok((0..500)
+            .map(|i| {
+                let age = 499 - i;
+                let time = newest
+                    - chrono::Duration::minutes(age)
+                    - chrono::Duration::milliseconds(age * 2);
+                format!(
+                    "{} {payload}\n",
+                    time.to_rfc3339_opts(chrono::SecondsFormat::Millis, false)
+                )
+            })
+            .collect()));
+        self.expanded.insert(498);
+    }
+
     pub fn container(&self) -> &str {
         &self.container
     }
@@ -134,7 +174,8 @@ impl Logs {
             level: "all".into(),
             live: true,
             autoscroll: true,
-            wrap: false,
+            wrap: true,
+            syntax_tint: false,
             numbers: true,
             time_preset: "all".into(),
             draft_since: String::new(),
@@ -147,6 +188,7 @@ impl Logs {
             visible: vec![],
             filter_key: None,
             level_counts: [0; 4],
+            scroll_to_top: true,
         }
     }
     pub fn receive(&mut self, result: Result<String, String>) {
@@ -155,11 +197,26 @@ impl Logs {
             Ok(text) => {
                 // Docker returns a complete tail on each refresh, often unchanged.
                 if self.text != text {
+                    // Tails shift when new entries arrive. Keep expansion attached
+                    // to the original entry, never to an unrelated row number.
+                    let expanded: HashSet<_> = self
+                        .expanded
+                        .iter()
+                        .filter_map(|&i| self.lines.get(i))
+                        .map(|l| l.raw.clone())
+                        .collect();
                     self.lines = text.lines().map(parse_line).collect();
+                    self.expanded = self
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, line)| expanded.contains(&line.raw).then_some(i))
+                        .collect();
                     self.level_counts = ["error", "warn", "info", "debug"]
                         .map(|level| self.lines.iter().filter(|l| l.level == level).count());
                     self.text = text;
                     self.filter_key = None;
+                    self.scroll_to_top = self.autoscroll;
                 }
                 self.error = None;
             }
@@ -177,12 +234,13 @@ impl Logs {
         }
         self.visible.clear();
         self.visible
-            .extend(self.lines.iter().enumerate().filter_map(|(i, line)| {
+            .extend(self.lines.iter().enumerate().rev().filter_map(|(i, line)| {
                 ((self.level == "all" || self.level == line.level)
                     && (query.is_empty() || line.raw.to_lowercase().contains(&query)))
                 .then_some(i)
             }));
         self.filter_key = Some((query, self.level.clone()));
+        self.scroll_to_top = self.autoscroll;
     }
     pub fn poll(&mut self, backend: Option<&Backend>, sequence: &mut u64) {
         if let Some(backend) = backend
@@ -201,351 +259,6 @@ impl Logs {
             });
         }
     }
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Log stream").strong().size(14.0));
-            for (index, (level, label)) in [
-                ("all", "All"),
-                ("error", "Errors"),
-                ("warn", "Warnings"),
-                ("info", "Info"),
-                ("debug", "Debug"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let count = if level == "all" {
-                    self.lines.len()
-                } else {
-                    self.level_counts[index - 1]
-                };
-                let color = if level == "all" {
-                    design::palette(ui).muted
-                } else {
-                    design::tone(ui, level_color(level))
-                };
-                if ui
-                    .selectable_label(
-                        self.level == level,
-                        RichText::new(format!("{label}  {count}"))
-                            .size(11.0)
-                            .color(color),
-                    )
-                    .clicked()
-                {
-                    self.level = level.into();
-                }
-            }
-        });
-        design::inset(ui).inner_margin(10.0).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                let search_width = if ui.available_width() < 800.0 {
-                    195.0
-                } else {
-                    260.0
-                };
-                ui.add(
-                    design::field(&mut self.query, "Search logs…")
-                        .id_salt("log_search")
-                        .desired_width(search_width),
-                );
-                if !self.query.is_empty()
-                    && design::icon_button(ui, Icon::Close, "Clear log search", false).clicked()
-                {
-                    self.query.clear();
-                }
-                if design::button(
-                    ui,
-                    Icon::Refresh,
-                    if self.live { "Live" } else { "Paused" },
-                    if self.live {
-                        Kind::Selected
-                    } else {
-                        Kind::Default
-                    },
-                )
-                .on_hover_text("Toggle automatic refresh every 3 seconds")
-                .clicked()
-                {
-                    self.live = !self.live;
-                }
-                ui.add_enabled_ui(!self.loading, |ui| {
-                    if design::icon_button(ui, Icon::Refresh, "Refresh logs now", false).clicked() {
-                        self.dirty = true;
-                    }
-                });
-                design::copy_button(ui, "Copy", &self.text);
-                if design::button(ui, Icon::Download, "Save log", Kind::Ghost).clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_file_name(format!("{}-logs.log", self.container))
-                        .save_file()
-                    && let Err(e) = std::fs::write(path, &self.text)
-                {
-                    self.error = Some(e.to_string());
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                egui::ComboBox::from_id_salt("log_tail")
-                    .width(115.0)
-                    .selected_text(format!("{} lines", self.options.tail))
-                    .show_ui(ui, |ui| {
-                        for n in [100, 200, 500, 1000, 2000, 5000] {
-                            if ui
-                                .selectable_value(&mut self.options.tail, n, format!("{n} lines"))
-                                .changed()
-                            {
-                                self.dirty = true;
-                            }
-                        }
-                    });
-                egui::ComboBox::from_id_salt("log_time")
-                    .width(135.0)
-                    .selected_text(match self.time_preset.as_str() {
-                        "all" => "All time".into(),
-                        "custom" => "Custom range".into(),
-                        _ => format!("Last {}", self.time_preset),
-                    })
-                    .show_ui(ui, |ui| {
-                        for s in [
-                            "all", "5m", "15m", "30m", "1h", "6h", "12h", "24h", "7d", "custom",
-                        ] {
-                            let label = match s {
-                                "all" => "All time".into(),
-                                "custom" => "Custom range…".into(),
-                                _ => format!("Last {s}"),
-                            };
-                            if ui
-                                .selectable_value(&mut self.time_preset, s.into(), label)
-                                .changed()
-                            {
-                                if s == "custom" {
-                                    self.draft_since = self.options.since.clone();
-                                    self.draft_until = self.options.until.clone();
-                                } else {
-                                    self.options.since = if s == "all" {
-                                        String::new()
-                                    } else if s == "7d" {
-                                        "168h".into()
-                                    } else {
-                                        s.into()
-                                    };
-                                    self.options.until.clear();
-                                    self.dirty = true;
-                                }
-                            }
-                        }
-                    });
-                let options_menu = ui.menu_button("View options", |ui| {
-                    design::caption(ui, "DISPLAY");
-                    if ui
-                        .checkbox(&mut self.options.timestamps, "Timestamps")
-                        .changed()
-                    {
-                        self.dirty = true;
-                    }
-                    ui.checkbox(&mut self.numbers, "Line numbers");
-                    ui.checkbox(&mut self.wrap, "Wrap long lines");
-                    ui.checkbox(&mut self.autoscroll, "Follow latest output");
-                });
-                #[cfg(feature = "qa")]
-                ui.data_mut(|d| {
-                    d.insert_temp(egui::Id::new("qa-log-options"), options_menu.response.rect)
-                });
-                #[cfg(not(feature = "qa"))]
-                let _ = options_menu;
-                let count = if self.loading {
-                    "Fetching logs…"
-                } else if self.live {
-                    "Refreshes every 3 seconds"
-                } else {
-                    "Automatic refresh paused"
-                };
-                design::hint(ui, count);
-            });
-            if self.time_preset == "custom" {
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.vertical(|ui| {
-                        design::caption(ui, "SINCE");
-                        ui.add(
-                            design::field(&mut self.draft_since, "RFC3339 or duration, e.g. 1h")
-                                .desired_width(230.0),
-                        );
-                    });
-                    ui.vertical(|ui| {
-                        design::caption(ui, "UNTIL · OPTIONAL");
-                        ui.add(
-                            design::field(&mut self.draft_until, "RFC3339 or duration")
-                                .desired_width(230.0),
-                        );
-                    });
-                    if design::button(ui, Icon::Check, "Apply range", Kind::Selected).clicked() {
-                        let options = LogsOptions {
-                            since: self.draft_since.clone(),
-                            until: self.draft_until.clone(),
-                            ..self.options.clone()
-                        };
-                        match crate::model::logs_command(&self.container, &options) {
-                            Ok(_) => {
-                                self.options = options;
-                                self.error = None;
-                                self.dirty = true;
-                            }
-                            Err(e) => self.error = Some(e.to_string()),
-                        }
-                    }
-                });
-            }
-        });
-        if let Some(err) = &self.error {
-            design::message(ui, err, true);
-        }
-        self.filter_lines();
-        ui.horizontal(|ui| {
-            design::hint(
-                ui,
-                &format!("{} of {} lines", self.visible.len(), self.lines.len()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.autoscroll {
-                    design::hint(ui, "Following latest output ↓");
-                }
-            });
-        });
-        if self.visible.is_empty() {
-            ui.vertical_centered(|ui| {
-                ui.add_space(36.0);
-                design::icon(ui, Icon::Search, design::palette(ui).muted, 24.0);
-                ui.label(
-                    RichText::new(if self.lines.is_empty() {
-                        "No log output yet"
-                    } else {
-                        "No matching log lines"
-                    })
-                    .strong(),
-                );
-                design::hint(
-                    ui,
-                    if self.lines.is_empty() {
-                        "Output will appear here as the container writes logs."
-                    } else {
-                        "Try a different search or severity filter."
-                    },
-                );
-                if !self.lines.is_empty()
-                    && design::button(ui, Icon::Refresh, "Reset filters", Kind::Default).clicked()
-                {
-                    self.level = "all".into();
-                    self.query.clear();
-                }
-            });
-            return;
-        }
-        design::inset(ui).inner_margin(8.0).show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            ui.spacing_mut().item_spacing.y = 3.0;
-            let scroll = egui::ScrollArea::both()
-                .id_salt(("logs", &self.container))
-                .auto_shrink([false, false])
-                .stick_to_bottom(self.autoscroll);
-            if !self.wrap && self.expanded.is_empty() {
-                scroll.show_rows(ui, 20.0, self.visible.len(), |ui, range| {
-                    for i in range {
-                        self.line_ui(ui, self.visible[i]);
-                    }
-                });
-            } else {
-                scroll.show(ui, |ui| {
-                    for i in 0..self.visible.len() {
-                        self.line_ui(ui, self.visible[i]);
-                    }
-                });
-            }
-        });
-    }
-    fn line_ui(&mut self, ui: &mut egui::Ui, index: usize) {
-        let line = &self.lines[index];
-        ui.spacing_mut().interact_size.y = 18.0;
-        ui.horizontal_top(|ui| {
-            if self.numbers {
-                ui.add_sized(
-                    [35.0, 16.0],
-                    egui::Label::new(
-                        RichText::new((index + 1).to_string())
-                            .small()
-                            .monospace()
-                            .weak(),
-                    ),
-                );
-            }
-            if !line.timestamp.is_empty() {
-                let short = chrono::DateTime::parse_from_rfc3339(&line.timestamp)
-                    .map(|t| {
-                        t.with_timezone(&chrono::Local)
-                            .format("%H:%M:%S%.3f")
-                            .to_string()
-                    })
-                    .unwrap_or_else(|_| line.timestamp.clone());
-                ui.label(RichText::new(short).small().monospace().weak())
-                    .on_hover_text(&line.timestamp);
-            }
-            ui.add_sized(
-                [44.0, 16.0],
-                egui::Label::new(
-                    RichText::new(if line.level == "unknown" {
-                        ""
-                    } else {
-                        line.level
-                    })
-                    .small()
-                    .color(design::tone(ui, level_color(line.level))),
-                ),
-            );
-            if line.json.is_some()
-                && ui
-                    .small_button(if self.expanded.contains(&index) {
-                        "▾"
-                    } else {
-                        "▸"
-                    })
-                    .clicked()
-                && !self.expanded.remove(&index)
-            {
-                self.expanded.insert(index);
-            }
-            let job = ansi_job(
-                &line.message,
-                ui.visuals().text_color(),
-                if self.wrap {
-                    ui.available_width()
-                } else {
-                    f32::INFINITY
-                },
-            );
-            let response = ui.add(egui::Label::new(job).selectable(true));
-            response.context_menu(|ui| {
-                if ui.button("Copy log line").clicked() {
-                    ui.ctx().copy_text(line.raw.clone());
-                    ui.close();
-                }
-            });
-        });
-        if self.expanded.contains(&index)
-            && let Some(json) = &line.json
-        {
-            ui.indent(index, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(serde_json::to_string_pretty(json).unwrap_or_default())
-                            .monospace()
-                            .color(design::palette(ui).blue),
-                    )
-                    .selectable(true),
-                );
-            });
-        }
-    }
 }
 
 fn ansi_job(s: &str, default: Color32, width: f32) -> egui::text::LayoutJob {
@@ -558,7 +271,8 @@ fn ansi_job(s: &str, default: Color32, width: f32) -> egui::text::LayoutJob {
             &s[last..m.start()],
             0.0,
             egui::TextFormat {
-                font_id: FontId::monospace(12.0),
+                font_id: design::console::font(12.0),
+                line_height: Some(17.4),
                 color,
                 ..Default::default()
             },
@@ -586,7 +300,8 @@ fn ansi_job(s: &str, default: Color32, width: f32) -> egui::text::LayoutJob {
         &s[last..],
         0.0,
         egui::TextFormat {
-            font_id: FontId::monospace(12.0),
+            font_id: design::console::font(12.0),
+            line_height: Some(17.4),
             color,
             ..Default::default()
         },
@@ -597,6 +312,291 @@ fn ansi_job(s: &str, default: Color32, width: f32) -> egui::text::LayoutJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn frame(logs: &mut Logs, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(680.0, 560.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| logs.ui(ui));
+            },
+        )
+    }
+
+    #[test]
+    fn collapsed_resource_events_render_the_complete_log_payload() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("container".into());
+        logs.wrap = true;
+        let payload = r#"{"event":"resources","rssBytes":77090816,"extraction":{"active":0,"queued":2},"streams":{"active":3,"cachedBytes":31322603}}"#;
+        logs.receive(Ok(format!("2026-10-26T12:00:00Z {payload}")));
+        let mut output = frame(&mut logs, &ctx, vec![]);
+        for _ in 0..3 {
+            output = frame(&mut logs, &ctx, vec![]);
+        }
+        assert!(logs.expanded.is_empty());
+        assert!(
+            output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == payload)),
+            "Collapsed row must show all JSON fields, not just the event or message"
+        );
+        assert_eq!(logs.lines[0].message, payload);
+        assert_eq!(logs.text, format!("2026-10-26T12:00:00Z {payload}"));
+    }
+
+    #[test]
+    fn newest_entries_appear_first_without_changing_original_output() {
+        let original = "INFO oldest\nWARN middle\nINFO newest";
+        let mut logs = Logs::new("container".into());
+        logs.receive(Ok(original.into()));
+        logs.filter_lines();
+        assert_eq!(logs.visible, [2, 1, 0]);
+        assert_eq!(logs.text, original);
+        logs.query = "INFO".into();
+        logs.filter_lines();
+        assert_eq!(logs.visible, [2, 0]);
+        logs.receive(Ok(format!("{original}\nINFO just arrived")));
+        logs.filter_lines();
+        assert_eq!(logs.visible, [3, 2, 0]);
+        assert!(logs.scroll_to_top);
+    }
+
+    #[test]
+    fn wrapping_constrains_long_unicode_and_unbroken_lines_to_viewport() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("container".into());
+        logs.wrap = false;
+        logs.receive(Ok(format!(
+            "2026-10-26T12:00:00Z INFO {} {}",
+            "long words ".repeat(25),
+            "界abcdef".repeat(60)
+        )));
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        let id = egui::Id::new(("log-message", 0_usize));
+        let unwrapped = ctx.data(|d| d.get_temp::<egui::Rect>(id)).unwrap();
+        assert!(unwrapped.width() > 1000.0);
+        logs.wrap = true;
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        let wrapped = ctx.data(|d| d.get_temp::<egui::Rect>(id)).unwrap();
+        let (offset, viewport, content) = ctx
+            .data(|d| {
+                d.get_temp::<(egui::Vec2, egui::Rect, egui::Vec2)>(egui::Id::new(
+                    "logs-scroll-metrics",
+                ))
+            })
+            .unwrap();
+        assert!(wrapped.height() > 40.0, "Line did not wrap: {wrapped:?}");
+        assert!(
+            wrapped.right() <= viewport.right() + 1.0,
+            "Wrapped text overflows: {wrapped:?} / {viewport:?}"
+        );
+        assert!(
+            content.x <= viewport.width() + 1.0,
+            "Wrapped output still scrolls horizontally: {content:?}"
+        );
+        assert_eq!(offset.x, 0.0);
+    }
+
+    #[test]
+    fn expanded_json_follows_reference_inset_and_stays_bounded() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("container".into());
+        logs.wrap = true;
+        let value = serde_json::json!({"event":"resources", "rssBytes":77090816, "nested": {"active":0,"queued":0,"path":"界".repeat(400)}, "streams":{"active":0,"cachedBytes":31322603}});
+        logs.receive(Ok(format!("2026-10-26T12:00:00Z {value}")));
+        logs.expanded.insert(0);
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        let message = ctx
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("log-message", 0_usize))))
+            .unwrap();
+        let details = ctx
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("json-detail-rect")))
+            .unwrap();
+        let (_, viewport, _) = ctx
+            .data(|d| {
+                d.get_temp::<(egui::Vec2, egui::Rect, egui::Vec2)>(egui::Id::new(
+                    "logs-scroll-metrics",
+                ))
+            })
+            .unwrap();
+        assert!(
+            (message.left() - details.left() - 28.0).abs() <= 2.0,
+            "Details do not align: {message:?} / {details:?}"
+        );
+        assert!(details.right() <= viewport.right() + 1.0);
+        assert!(
+            details.height() >= 180.0,
+            "Detail viewport collapsed: {details:?}"
+        );
+        assert!(
+            details.height() <= 425.0,
+            "Expanded detail is not bounded: {details:?}"
+        );
+        assert!(logs.lines[0].message.contains("rssBytes"));
+    }
+
+    #[test]
+    fn follow_tracks_top_and_pauses_while_reading_older_entries() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("container".into());
+        let tail = |n| {
+            (0..n)
+                .map(|i| format!("INFO entry {i}\n"))
+                .collect::<String>()
+        };
+        logs.receive(Ok(tail(120)));
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        let metrics = || {
+            ctx.data(|d| {
+                d.get_temp::<(egui::Vec2, egui::Rect, egui::Vec2)>(egui::Id::new(
+                    "logs-scroll-metrics",
+                ))
+            })
+            .unwrap()
+        };
+        assert_eq!(metrics().0.y, 0.0);
+        let pointer = metrics().1.center();
+        let _ = frame(
+            &mut logs,
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(pointer),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -300.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        for _ in 0..20 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        assert!(metrics().0.y > 50.0);
+        assert!(!logs.autoscroll);
+        logs.receive(Ok(tail(130)));
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        assert!(
+            metrics().0.y > 50.0,
+            "Paused reading position jumped to newest"
+        );
+        logs.autoscroll = true;
+        logs.scroll_to_top = true;
+        for _ in 0..4 {
+            let _ = frame(&mut logs, &ctx, vec![]);
+        }
+        assert_eq!(metrics().0.y, 0.0);
+        logs.receive(Ok(tail(140)));
+        let _ = frame(&mut logs, &ctx, vec![]);
+        assert_eq!(metrics().0.y, 0.0);
+        assert_eq!(logs.visible[0], 139);
+    }
+
+    #[test]
+    fn structured_rows_keep_all_fields_and_expansion_follows_tail_updates() {
+        let first = r#"{"level":"info","msg":"first","request_id":1}"#;
+        let second = r#"{"level":"warn","msg":null,"message":"second","request_id":2}"#;
+        let mut logs = Logs::new("container".into());
+        logs.receive(Ok(format!("{first}\n{second}")));
+        assert_eq!(logs.lines[1].message, second);
+        assert_eq!(logs.lines[1].raw, second);
+        logs.expanded.insert(1);
+        logs.receive(Ok(format!("{second}\nplain next event")));
+        assert_eq!(logs.expanded, HashSet::from([0]));
+        logs.receive(Ok("entirely new output".into()));
+        assert!(logs.expanded.is_empty());
+        assert_eq!(logs.lines[0].message, "entirely new output");
+    }
+
+    #[test]
+    fn toolbar_and_json_disclosure_respond_to_clicks() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("container".into());
+        logs.autoscroll = false;
+        logs.receive(Ok(r#"{"level":"info","msg":"hello","request_id":7}"#.into()));
+        let run = |logs: &mut Logs, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| logs.ui(ui));
+                },
+            )
+        };
+        let mut output = run(&mut logs, vec![]);
+        for _ in 0..3 {
+            output = run(&mut logs, vec![]);
+        }
+        let text_pos = |output: &egui::FullOutput, label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Missing log control: {label}"))
+        };
+        let click = |logs: &mut Logs, pos| {
+            for pressed in [true, false] {
+                let _ = run(
+                    logs,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        };
+        click(&mut logs, text_pos(&output, "Live"));
+        assert!(!logs.live);
+        let output = run(&mut logs, vec![]);
+        click(&mut logs, text_pos(&output, "Follow"));
+        assert!(logs.autoscroll);
+        let rect = ctx
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("log-expand", 0_usize))))
+            .unwrap();
+        click(&mut logs, rect.center());
+        assert!(logs.expanded.contains(&0));
+        let output = run(&mut logs, vec![]);
+        let _ = text_pos(&output, "Copy JSON");
+        assert!(output.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("request_id"))
+        ));
+    }
+
     #[test]
     fn filters_track_search_severity_refresh_and_empty_results() {
         let mut logs = Logs::new("container".into());
@@ -605,7 +605,7 @@ mod tests {
         ));
         logs.query = "cAfÉ".into();
         logs.filter_lines();
-        assert_eq!(logs.visible, [0, 1]);
+        assert_eq!(logs.visible, [1, 0]);
         logs.level = "warn".into();
         logs.filter_lines();
         assert_eq!(logs.visible, [1]);
@@ -623,7 +623,7 @@ mod tests {
         assert_eq!(logs.visible, [1]);
         logs.query.clear();
         logs.filter_lines();
-        assert_eq!(logs.visible, [0, 1]);
+        assert_eq!(logs.visible, [1, 0]);
         logs.receive(Ok(String::new()));
         logs.filter_lines();
         assert!(logs.visible.is_empty());

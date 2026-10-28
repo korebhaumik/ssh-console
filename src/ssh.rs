@@ -33,6 +33,8 @@ pub enum Command {
 }
 pub enum Event {
     Connected,
+    HostDetails(Result<Box<HostDetails>, String>),
+    SshDetails(SshDetails),
     Error(String),
     Disconnected(String),
     Data(u64, Vec<u8>),
@@ -73,7 +75,12 @@ impl Backend {
             context,
         };
         let task = runtime.spawn(async move {
-            match timeout(Duration::from_secs(15), authenticate(connect)).await {
+            match timeout(
+                Duration::from_secs(15),
+                authenticate(connect, Some(events.clone())),
+            )
+            .await
+            {
                 Ok(Ok(session)) => run(session, commands, events).await,
                 Ok(Err(err)) => events.send(Event::Error(format!("{err:#}"))).await,
                 Err(_) => {
@@ -84,6 +91,15 @@ impl Backend {
             }
         });
         Self { tx, rx, task }
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture(
+        runtime: &tokio::runtime::Runtime,
+    ) -> (Self, mpsc::UnboundedReceiver<Command>, mpsc::Sender<Event>) {
+        let (tx, commands) = mpsc::unbounded_channel();
+        let (events, rx) = mpsc::channel(32);
+        let task = runtime.spawn(std::future::pending());
+        (Self { tx, rx, task }, commands, events)
     }
     pub fn send(&self, command: Command) {
         let _ = self.tx.send(command);
@@ -101,6 +117,8 @@ impl Drop for Backend {
 struct HostVerifier {
     host: String,
     path: std::path::PathBuf,
+    events: Option<Events>,
+    details: SshDetails,
 }
 impl client::Handler for HostVerifier {
     type Error = anyhow::Error;
@@ -113,16 +131,44 @@ impl client::Handler for HostVerifier {
             .fingerprint(russh::keys::HashAlg::Sha256)
             .to_string();
         store::verify_host(&self.path, &self.host, &fingerprint)?;
+        self.details.fingerprint = fingerprint;
+        self.publish_details();
         Ok(true)
+    }
+    async fn kex_done(
+        &mut self,
+        _: Option<&[u8]>,
+        names: &russh::Names,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        self.details.cipher = names.cipher.as_ref().to_string();
+        self.publish_details();
+        Ok(())
+    }
+}
+impl HostVerifier {
+    fn publish_details(&self) {
+        if let Some(events) = &self.events {
+            let _ = events.tx.try_send(Event::SshDetails(self.details.clone()));
+            events.context.request_repaint();
+        }
     }
 }
 type Session = client::Handle<HostVerifier>;
 
-async fn authenticate(connect: Connect) -> Result<Session> {
-    authenticate_with_store(connect, store::data_dir().join("known_hosts.json")).await
+async fn authenticate(connect: Connect, events: Option<Events>) -> Result<Session> {
+    authenticate_inner(connect, store::data_dir().join("known_hosts.json"), events).await
 }
 
+#[cfg(test)]
 async fn authenticate_with_store(connect: Connect, path: std::path::PathBuf) -> Result<Session> {
+    authenticate_inner(connect, path, None).await
+}
+async fn authenticate_inner(
+    connect: Connect,
+    path: std::path::PathBuf,
+    events: Option<Events>,
+) -> Result<Session> {
     let config = Arc::new(client::Config {
         keepalive_interval: Some(Duration::from_secs(10)),
         keepalive_max: 3,
@@ -131,6 +177,8 @@ async fn authenticate_with_store(connect: Connect, path: std::path::PathBuf) -> 
     let verifier = HostVerifier {
         host: format!("[{}]:{}", connect.host, connect.port),
         path,
+        events,
+        details: SshDetails::default(),
     };
     let mut session = client::connect(config, (connect.host.as_str(), connect.port), verifier)
         .await
@@ -167,6 +215,14 @@ struct ExecResult {
     code: u32,
 }
 async fn exec(session: &Session, command: &str, seconds: u64) -> Result<ExecResult> {
+    exec_limited(session, command, seconds, 32 * 1024 * 1024).await
+}
+async fn exec_limited(
+    session: &Session,
+    command: &str,
+    seconds: u64,
+    limit: usize,
+) -> Result<ExecResult> {
     let mut channel = timeout(Duration::from_secs(8), session.channel_open_session())
         .await
         .context("SSH channel timed out")??;
@@ -183,8 +239,8 @@ async fn exec(session: &Session, command: &str, seconds: u64) -> Result<ExecResu
                 ChannelMsg::Failure => bail!("Server rejected command"),
                 _ => {}
             }
-            if out.len() + stderr.len() > 32 * 1024 * 1024 {
-                bail!("Command output exceeds 32 MiB");
+            if out.len() + stderr.len() > limit {
+                bail!("Command output exceeds {} KiB", limit / 1024);
             }
         }
         Ok(ExecResult {
@@ -304,6 +360,26 @@ async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, e
             e.send(Event::Docker(message(docker(&s).await))).await;
         }
     });
+    let (s, e) = (session.clone(), events.clone());
+    tasks.spawn(async move {
+        let mut tick = interval(Duration::from_secs(3));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let result = async {
+                let snapshot = exec_limited(&s, HOST_DETAILS_COMMAND, 8, 256 * 1024).await?;
+                if snapshot.code != 0 {
+                    bail!(
+                        "Host details: {}",
+                        snapshot.stderr.chars().take(240).collect::<String>()
+                    );
+                }
+                parse_host_details(&snapshot.out).map(Box::new)
+            }
+            .await;
+            e.send(Event::HostDetails(message(result))).await;
+        }
+    });
     let mut health = interval(Duration::from_secs(1));
     let reason = loop {
         tokio::select! {
@@ -412,10 +488,26 @@ mod tests {
                 .await
                 .is_err()
         );
-        let session = authenticate_with_store(connect(credentials()), hosts.clone()).await?;
+        let (metadata_tx, mut metadata_rx) = mpsc::channel(16);
+        let session = authenticate_inner(
+            connect(credentials()),
+            hosts.clone(),
+            Some(Events {
+                tx: metadata_tx,
+                context: eframe::egui::Context::default(),
+            }),
+        )
+        .await?;
+        let mut metadata = SshDetails::default();
+        while let Ok(Event::SshDetails(details)) = metadata_rx.try_recv() {
+            metadata = details;
+        }
+        assert!(metadata.fingerprint.starts_with("SHA256:"));
+        assert!(!metadata.cipher.is_empty());
         let output = exec(&session, "stderr-test", 3).await?;
         assert_eq!(output.code, 7);
         assert_eq!(output.stderr, "test error");
+        assert!(exec_limited(&session, "stderr-test", 3, 4).await.is_err());
         let encrypted = key(dir.path(), "client", "secret-passphrase");
         let key_credentials = Credentials {
             private_key: encrypted,
@@ -473,7 +565,8 @@ mod tests {
             mut action,
             mut metrics,
             mut docker,
-        ) = (false, false, false, false, false, false, false);
+            mut details,
+        ) = (false, false, false, false, false, false, false, false);
         for _ in 0..40 {
             match next(&mut events).await {
                 Event::Data(2, data) if String::from_utf8_lossy(&data).contains("hello 界") => {
@@ -497,6 +590,13 @@ mod tests {
                     assert_eq!(m.hostname, "fixture-vm");
                     metrics = true;
                 }
+                Event::HostDetails(Ok(d)) => {
+                    assert_eq!(d.network.unwrap().interface, "eth0");
+                    assert_eq!(d.sockets[0].port, "22");
+                    assert_eq!(d.processes[0].name, "sshd");
+                    assert!(d.firewall.contains("permission denied"));
+                    details = true;
+                }
                 Event::Docker(Ok(c)) => {
                     assert_eq!(c[0].cpu, "2.1%");
                     docker = true;
@@ -504,11 +604,13 @@ mod tests {
                 Event::Error(e) => panic!("{e}"),
                 _ => {}
             }
-            if echoed && docker_shell && logs && inspect && action && metrics && docker {
+            if echoed && docker_shell && logs && inspect && action && metrics && docker && details {
                 break;
             }
         }
-        assert!(echoed && docker_shell && logs && inspect && action && metrics && docker);
+        assert!(
+            echoed && docker_shell && logs && inspect && action && metrics && docker && details
+        );
         assert!(
             fixture
                 .received

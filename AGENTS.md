@@ -16,23 +16,46 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 ## Architecture and ownership
 
 - `src/main.rs`: native window and application startup. Keep this small.
-- `src/app.rs`: `Console` state, connection lifecycle, backend event handling,
-  workspace, terminal layouts, and telemetry presentation.
+- `src/app.rs`: `Console` state, connection lifecycle,
+  and backend event handling.
 - `src/app/connection.rs`: login, authentication form, and profile import UI.
-- `src/app/docker.rs`: Docker sidebar/dashboard, actions, and inspect modal.
+- `src/app/connection/form.rs`: measured authentication fields and key-file loading.
+- `src/app/connection/profiles.rs`: saved-host cards and credential-storage choices.
+- `src/app/chrome.rs`: shared terminal/Docker navigation and status bar.
+- `src/app/workspace.rs`: measured terminal grid, quick actions and compact telemetry.
+- `src/app/workspace/tabs.rs` and `pane.rs`: tabs, rename, splits and terminal focus.
+- `src/app/workspace/banner.rs`, `telemetry.rs`, `radar.rs`: real host presentation.
+- `src/app/backdrop.rs`: transient in-memory blur capture for container modals.
+- `src/app/docker.rs`: container dashboard and modal module entry point.
+- `src/app/docker/modal.rs`: shared container-modal chrome and logs/inspect routing.
+- `src/app/docker/dashboard.rs`: reference overview, summary tiles, filters and grid.
+- `src/app/docker/cards.rs`: measured container cards, image copy and action menus.
+- `src/app/docker/list.rs`: responsive list cards and shared action-menu contents.
+- `src/app/inspect.rs`: configuration sections, environment search, and JSON view.
 - `src/app/fixtures.rs`: synthetic scenes, compiled only for tests or `qa`.
 - `src/app/tests.rs`: headless UI interaction and layout regression tests.
 - `src/ui.rs`: shared palette, fonts, vector icons, and reusable controls.
+- `src/ui/select.rs`: shared dropdown triggers and options with native popup,
+  keyboard focus, and accessibility behavior.
+- `src/ui/docker.rs`: reference colors, embedded font families and measured controls.
+- `src/ui/console.rs`: console modal colors, typography, buttons, fields and slots.
+- `src/ui/login.rs`: login canvas, fields, checkbox and gradient connect control.
+- `src/ui/workspace.rs`: terminal reference scale, typography and measured controls.
+- `assets/fonts/`: licensed Inter and JetBrains Mono static weights and provenance.
 - `src/terminal.rs`: vt100 state, terminal painting, keyboard/mouse input,
   selection, scrollback, and terminal replies.
 - `src/ssh.rs`: direct SSH authentication, channels, command execution, polling,
   and asynchronous task supervision. `Command` and `Event` are the UI boundary.
 - `src/model.rs`: data types, remote command validation, and pure parsers.
-- `src/logs.rs`: log parsing, viewer state, filters, polling, and rendering.
-- `src/store.rs`: profile persistence, Keychain, and host-key pinning.
+- `src/model/telemetry.rs`: bounded Linux detail snapshots and network rate deltas.
+- `src/logs.rs`: log parsing, viewer state, filters and polling.
+- `src/logs/view.rs`: measured log controls, viewport, rows and expansion.
+- `src/logs/details.rs`: bounded, syntax-colored JSON event details.
+- `src/store.rs`: profiles, local credential files, and host-key pinning.
 - `tests/support/server.rs`: loopback SSH protocol fixture, also reused by
   `examples/ssh_fixture.rs`. It is never a production service.
 - `assets/Info.plist` and `scripts/build-macos.sh`: bundle metadata and packaging.
+- `scripts/profile-memory.py`: macOS measurements of owned, isolated QA processes.
 
 Keep state with the feature that owns it. Keep fields private unless another
 module needs them; expose a small method before exposing mutable internals.
@@ -49,7 +72,7 @@ Use Rust 2024 conventions, descriptive names, small cohesive functions, and
 or documentation before relying on unfamiliar APIs. Avoid dependencies for
 small tasks already covered by the standard library or current dependencies.
 
-Use `Result` and contextual errors for network, file, Keychain, and remote data
+Use `Result` and contextual errors for network, file, and remote data
 failures. Present actionable errors through the existing UI. Do not silently
 replace meaningful failures with success. `unwrap`/`expect` are acceptable for
 test assertions and documented internal invariants, not untrusted input.
@@ -63,6 +86,20 @@ Comments should explain invariants and tradeoffs; keep the module map current.
 Use `src/ui.rs` for fonts, colors, buttons, fields, and panel styling. Preserve
 keyboard focus, disabled/hover states, shortcuts, minimum window size, popup
 stack behavior, and modal dismissal. Verify both light and dark themes.
+The visual references are `docs/references/docker-ui.html` and
+`docs/references/logs-ui.html`, `docs/references/login-ui.html`, and
+`docs/references/terminal-ui.html`; treat their demo
+JavaScript as preview behavior, not application logic. Use logical pixels and
+the existing responsive breakpoints. Preserve the measured 1280×800 layout,
+left-aligned text, bounded long values, and functional native controls. The terminal
+reference is a 1440×900 design canvas scaled by 8/9 to 1280×800 native points;
+keep its scale local to workspace controls and PTY cell measurements, not egui's
+Retina zoom. Compact workspaces retain telemetry access through the chart control.
+Quick actions target the focused live shell and Clear sends Ctrl+L; do not inject
+prototype output, shell versions, CWDs, PTY names, latency or security claims.
+The SSH handler publishes only cipher names and verified public fingerprints;
+never retain key-exchange shared secrets. Extended host polls are supervised,
+read-only, capped at 256 KiB, and run separately from CPU/Docker polling.
 
 Keep network work off the egui thread. Preserve event-driven repaint requests,
 bounded output delivery, command timeouts, polling cadence, and task cancellation
@@ -72,6 +109,12 @@ output and keep credential material out of events, debug output, and fixtures.
 Treat render calls as frequent: borrow records or share immutable snapshots
 instead of deep-cloning collections every frame. Recompute expensive parsed or
 filtered data when its inputs change; document cache ownership and invalidation.
+Keep the fixed system-font byte cache shared: owned font buffers are copied by
+egui's parsers. The 4096px atlas budget controls texture capacity, not Retina
+scale; respect smaller renderer limits. Borrow framebuffer pixels for blur and
+reuse text galleys. Keep scroll measurements when culling off-screen log widgets.
+Use `docs/PERFORMANCE.md` and physical-footprint measurements when changing these
+policies; RSS and executable size are different metrics.
 Do not trade away Unicode, terminal semantics, accessibility, crypto algorithms,
 credential protection, or UI features for smaller binaries. Measure size changes
 using the same architecture, toolchain, release features, and signing state.
@@ -81,9 +124,13 @@ Keep unwind behavior unless a separately reviewed change justifies replacing it.
 
 Keep the current profile JSON format and legacy profile import compatible.
 Profile exports must never contain passwords, private keys, or passphrases.
-Credentials belong in memory or macOS Keychain, using the existing zeroizing
-types. Do not read, log, alter, or delete the user's saved profiles or Keychain
-items during development. Use temporary directories and synthetic credentials.
+Credentials belong in memory or `credentials.json` in the application data
+directory, using the existing zeroizing types and read/write buffers. Local
+credentials are not encrypted: keep owner-only file/directory permissions and
+atomic private writes. Do not introduce Keychain access or a master-password
+requirement without a user request. Keep profile exports free of credentials.
+Do not read, log, alter, or delete the user's saved profiles or credential files
+during development. Use temporary directories and synthetic credentials.
 
 Keep trust-on-first-use host pinning and reject changed keys before authenticating.
 Validate every container identifier, action, and log time range before composing
@@ -110,7 +157,7 @@ and meaningful regressions. Avoid tests that merely restate trivial code.
 
 UI tests cover scenes, both themes, supported sizes, text input, keyboard
 activation, split identity, dropdowns, and modal focus. Keep fixtures isolated
-from saved profiles and Keychain. Use the optional `qa` feature for screenshots
+from saved profiles and credential files. Use the optional `qa` feature for screenshots
 as described in `README.md`; never package it in the release app.
 
 The release script builds with `--locked`, bundles icons, and verifies ad-hoc

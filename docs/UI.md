@@ -1,36 +1,143 @@
 # Native UI refinement
 
 The interface keeps the zinc surfaces, blue accent and terminal aesthetic.
-System typography handles navigation and forms; terminals, host addresses,
+Inter and system typography handle navigation and forms; terminals, host addresses,
 keys, IDs and log output retain monospace text.
+The Docker workspace uses the supplied [HTML reference](references/docker-ui.html)
+with embedded, licensed Inter and JetBrains Mono fonts. Its demo scripts and
+simulation toggle are reference content; the native controls operate on real
+Docker state. The titlebar retains macOS window buttons, dragging and zooming.
+Terminal and Docker share the same titlebar, navigation and footer, including host
+copying, live counts, Appearance and Disconnect. Switching views preserves terminal
+channels. The terminal uses
+the denser [terminal reference](references/terminal-ui.html): the 1440×900 CSS
+canvas is measured at 8/9 scale in a 1280×800 native window. It has a 32px native
+titlebar reservation, 39.11px navigation, 24.89px footer, and 10.67px grid margins
+and gutter. The 8:4 workbench gives the terminal 835.56px and telemetry 412.44px.
+The shared footer shows host, uptime/load, container count, RX/TX, connection
+status and clock; long status text truncates in compact windows.
 
 - Shared colors, borders, radii, spacing, hover, selected, disabled and keyboard
   focus states across fields, buttons, dropdowns, menus and dialogs.
-- Connection form with explicit labels, password visibility controls, port
-  validation, grouped credential preferences and a persistent Connect action.
-  Longer forms scroll inside the card while the action stays accessible.
-- Terminal tabs with line icons, readable tooltips, inline renaming, compact
-  layout controls and a consistent telemetry sidebar.
-- Container cards with status badges, clearer resource readings, copyable port
-  mappings and labeled actions. Stop/restart live in the More menu.
-- Centered container modal with a backdrop, Logs/Inspect tabs, explicit close
-  actions and keyboard dismissal. Escape closes an open menu before the modal.
-- Log filters grouped into search, severity, tail and time range controls;
-  display preferences live in View options. Custom ranges apply explicitly.
-  Copy feedback and clear empty/error/loading states finish the flow.
+- Dropdowns use outlined chevrons, left-aligned options, selected checkmarks,
+  subtle highlights and compact scrollbars. Menus allow more room than narrow
+  triggers; long labels stay bounded and have full-text tooltips. Docker sorting,
+  terminal panes and log selectors use the same control.
+- The [login reference](references/login-ui.html) defines an 880×501px connection
+  workbench, a 5:7 column split, 20px sidebar padding, 28px form padding,
+  34px inputs and a 38px blue gradient Connect action. It sits on a subtle dot
+  grid and ambient blue canvas between a 48px header and 32px footer. Saved-host
+  cards replace the old dropdown; New host, Remove, import/export and Appearance
+  remain real controls. The command preview updates with the fields and copies
+  no credentials. Password visibility sits inside its outline; the port has
+  working increment/decrement controls. Private-key loading and passphrases remain
+  supported. The left status card exposes local credential saving with accurate
+  owner-only, unencrypted-file information; the prototype's AES-256, agent and
+  auto-reconnect claims are not shown. At smaller sizes, the host column narrows
+  and long forms scroll while Connect remains accessible.
+- Terminal tabs use embedded JetBrains Mono, close glyphs, inline renaming,
+  horizontal overflow and single/column/row layout controls. A compact session
+  breadcrumb and real host summary sit over the existing VT100 viewport.
+  Terminal text uses 12 design pixels and 19.5px cell height, both scaled by 8/9;
+  resizing still negotiates the actual PTY grid. Alternate screen, keyboard/mouse
+  modes, selection and scrollback remain in the terminal renderer.
+- Quick Exec executes fixed read-only snippets in the focused live shell; Clear
+  sends Ctrl+L. Host telemetry has CPU history/load, memory/cache/swap and root
+  disk/inode cards. The lower deck switches between network rates and listening
+  sockets, process CPU/RSS, and negotiated SSH cipher/pinned fingerprint with
+  best-effort firewall/Fail2ban status. Socket inspection and the report action
+  execute in the focused shell. Polls stay on the SSH runtime with bounded output;
+  unavailable data is explicit. No demo shell, PTY, CWD, latency or security
+  values appear in production. The chart control toggles the deck, or opens a
+  scrollable telemetry popup at compact window sizes.
+- Docker matches the reference's logical scale at 1280×800: 36px titlebar,
+  shared 39.11px navigation, 24px content margins, 86.5px summary tiles, 54px toolbar,
+  and 400×332px cards beginning at y=355 beneath the shared workspace chrome. Cards use image-copy pills,
+  recessed resource panels, memory percentages, health/port metadata and
+  bordered action buttons. Grid columns reflow from three to two to one;
+  summary tiles reflow from six to three columns on smaller windows.
+- List mode uses 64px rounded cards, with name/ID/state together, an image
+  subtitle and aligned CPU, memory, status and labeled actions. Compact windows
+  move the resource/action row below identity. More actions appear on hover or
+  keyboard focus and are also available through the row's context menu.
+  Search, counted state filters, CPU/memory/name/image sorting and reset work
+  in both modes; `/` focuses search outside text fields. Memory percentages and
+  sorting normalize Docker's binary and decimal units.
+- The [console modal reference](references/logs-ui.html) defines the 1140px
+  maximum width, 88vh height (capped at 790px), 6px radius and fixed footer.
+  Identity, tabs, image-copy target, state and close share one header. Escape
+  closes an open menu before the modal; Logs/Inspect and shell actions remain real.
+  The workspace backdrop is dimmed and softly blurred using one cached in-memory
+  capture per opening; no screenshot file is created. Closing/disconnecting
+  releases the texture, and delayed replies cannot leak into a later opening.
+- Inspect sections for identity, startup arguments, searchable environment,
+  mounts, networks and expandable raw JSON. Values are selectable and wrap
+  inside the modal; absent fields have explicit empty states. The content
+  scrolls independently from its close/shell actions.
+- Logs use embedded JetBrains Mono on a flat console canvas. A 30px command
+  and stream-status strip precedes the 44px toolbar and 40px severity strip.
+  Compact windows reflow toolbar controls to two rows. Counts, newest-first
+  ordering and live/poll status appear once. Live pause/resume, refresh, tail
+  depth, time ranges, timestamps, line numbers, Follow, copy and native file
+  export remain available. `/` focuses modal search without changing the
+  dashboard query; View options retains real display settings and adds optional
+  syntax tinting. Wrapping is enabled initially and disables horizontal scrolling;
+  long unbroken/Unicode messages remain bounded by the viewport.
+- Collapsed rows show the full original message and keep aligned gutters.
+  Expanded events have a blue left guide and a bordered JSON panel inset 28px
+  before the message column, matching the reference. Its 34px header includes
+  field count and Copy JSON; code uses 12px text with 18px line height. Long JSON
+  is selectable and scrolls inside a bounded code pane; the full 14-line resource
+  example fits without a vertical scrollbar. Expansion follows the original
+  event across tail updates. Original text remains intact for copy/export.
+- Native vectors use one coordinate system and scaled strokes: log document,
+  inspect, CPU, memory, network, disclosure, playback and action glyphs. No
+  raster dependency or font-symbol substitution is required for these icons.
 
-Verified with 14 passing tests, including keyboard/disabled control behavior,
-menu/modal dismissal and bounds at 1280×820, 1280×660 and 760×580. Native
-screenshots were inspected in dark and light themes. Screenshots use isolated
-fixture data, never the user's saved profiles or cached credentials.
+Verified with 63 passing tests, including pointer actions for list switching,
+container-specific menus, sort/search/reset, Live/Follow and JSON expansion;
+newest-first ordering, wrap geometry, Follow pause/resume, JSON alignment;
+long-value wrapping; inspect scrolling; keyboard/disabled controls; menu/modal
+dismissal; dropdown keyboard opening/selection/dismissal and selection inside a
+modal; and bounds at 1280×820, 1280×660 and 760×580 in both themes.
+Reference card and 1140×704 modal geometry are checked at 1280×800 in both themes; reference action
+targets, search keyboard focus, memory sorting and counted filters have
+interaction coverage.
+Terminal tests check measured grid geometry, compact telemetry access, inline
+rename input, focused split routing for Quick Exec/Clear/report, radar switching,
+closed-shell actions, IPv6 sockets, missing tools/permissions and network resets.
+The SSH fixture checks real cipher/fingerprint events and Linux detail snapshots.
+Login tests check reference geometry at 1278×689, saved-host selection and secret
+reset, authentication switching, small-window scrolling, password visibility,
+port controls, command copying and invalid-connection rejection.
+Native screenshots were inspected in dark and light themes. Screenshots use
+isolated fixture data, never saved profiles or cached credentials. The SSH
+protocol fixture covers existing remote operations; a real Linux/Docker host
+still needs an acceptance pass for its particular environment.
 
 [Connection screen](screenshots/login.png) ·
-[Workspace](screenshots/workspace.png) ·
+[Workspace](screenshots/workspace-reference.png) ·
+[Light workspace](screenshots/workspace-reference-light.png) ·
+[Compact workspace](screenshots/workspace-reference-small.png) ·
+[Split workspace](screenshots/split.png) ·
+[Processes](screenshots/workspace-reference-processes.png) ·
+[Security](screenshots/workspace-reference-security.png) ·
 [Containers](screenshots/docker.png) ·
+[Reference grid](screenshots/docker-reference.png) ·
+[Reference list](screenshots/table-reference.png) ·
+[List view](screenshots/table.png) ·
+[Inspect](screenshots/inspect.png) ·
 [Logs modal](screenshots/logs.png) ·
-[Profile dropdown](screenshots/profiles-menu.png) ·
+[Reference logs](screenshots/logs-reference.png) ·
+[Expanded JSON](screenshots/logs-expanded.png) ·
+[Reference login](screenshots/login-reference.png) ·
+[Login Appearance menu](screenshots/login-appearance.png) ·
+[Tail dropdown](screenshots/logs-tail-menu.png) ·
+[Small time dropdown](screenshots/logs-time-small-light.png) ·
 [Log options](screenshots/logs-menu.png) ·
-[Light theme](screenshots/workspace-light.png)
+[Small list](screenshots/table-small-light.png) ·
+[Small inspect](screenshots/inspect-small-light.png) ·
+[Small logs](screenshots/logs-small-light.png)
 
 The pre-polish Rust source is archived locally in
 `backups/ssh-console-before-ui-polish-2026-10-26.tar.gz`.

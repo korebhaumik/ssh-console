@@ -89,29 +89,29 @@ impl Terminal {
     pub fn ui(&mut self, ui: &mut egui::Ui, tx: Option<&mpsc::UnboundedSender<Command>>) {
         let dark = ui.visuals().dark_mode;
         let bg = if dark {
-            Color32::from_rgb(12, 14, 18)
+            Color32::from_rgb(5, 7, 11)
         } else {
             Color32::WHITE
         };
         let fg = if dark {
-            Color32::from_rgb(212, 212, 216)
+            Color32::from_rgb(203, 213, 225)
         } else {
             Color32::from_rgb(39, 39, 42)
         };
-        let font = FontId::monospace(13.0);
+        let font = crate::ui::workspace::font(12.0);
         let cell_width = ui
             .painter()
             .layout_no_wrap("M".into(), font.clone(), fg)
             .size()
             .x;
-        let cell_height = 17.0;
+        let cell_height = crate::ui::workspace::px(19.5);
         let (rect, response) = ui.allocate_exact_size(
             ui.available_size().max(Vec2::splat(1.0)),
             Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, bg);
-        let inner = rect.shrink(6.0);
+        let inner = rect.shrink(crate::ui::workspace::px(16.0));
         let cols = (inner.width() / cell_width).floor().clamp(2.0, 500.0) as u16;
         let rows = (inner.height() / cell_height).floor().clamp(1.0, 200.0) as u16;
         let size = (rows.try_into().unwrap(), cols.try_into().unwrap());

@@ -1,3 +1,6 @@
+mod telemetry;
+pub use telemetry::*;
+
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -73,6 +76,35 @@ impl Container {
     }
     pub fn cpu_pct(&self) -> f32 {
         self.cpu.trim_end_matches('%').parse().unwrap_or(0.0)
+    }
+    pub fn memory_used_bytes(&self) -> f64 {
+        self.memory_parts().map(|(used, _)| used).unwrap_or(0.0)
+    }
+    /// Docker stats accepts binary and decimal units, with or without spaces.
+    pub fn memory_parts(&self) -> Option<(f64, f64)> {
+        fn bytes(value: &str) -> Option<f64> {
+            let value = value.trim();
+            let end = value
+                .find(|c: char| !c.is_ascii_digit() && c != '.')
+                .unwrap_or(value.len());
+            let number: f64 = value[..end].parse().ok()?;
+            let factor = match value[end..].trim().to_ascii_lowercase().as_str() {
+                "b" | "" => 1.0,
+                "kib" => 1024.0,
+                "mib" => 1024.0_f64.powi(2),
+                "gib" => 1024.0_f64.powi(3),
+                "tib" => 1024.0_f64.powi(4),
+                "kb" => 1000.0,
+                "mb" => 1000.0_f64.powi(2),
+                "gb" => 1000.0_f64.powi(3),
+                "tb" => 1000.0_f64.powi(4),
+                _ => return None,
+            };
+            let bytes = number * factor;
+            (bytes.is_finite() && bytes >= 0.0).then_some(bytes)
+        }
+        let (used, limit) = self.memory.split_once('/')?;
+        Some((bytes(used)?, bytes(limit)?))
     }
     pub fn category(&self) -> &str {
         let image = self.image.to_lowercase();
@@ -319,6 +351,27 @@ pub fn uptime(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn docker_memory_units_support_real_percentages_and_sorting() {
+        let memory = |value: &str| Container {
+            memory: value.into(),
+            ..Default::default()
+        };
+        let (used, limit) = memory("67.33MiB / 448MiB").memory_parts().unwrap();
+        assert!((used / limit * 100.0 - 15.029).abs() < 0.001);
+        assert!(
+            memory("1 GiB / 2 GiB").memory_used_bytes()
+                > memory("900MiB / 1GiB").memory_used_bytes()
+        );
+        assert_eq!(
+            memory("1MB / 2GB").memory_parts(),
+            Some((1_000_000.0, 2_000_000_000.0))
+        );
+        assert_eq!(memory("0B / 0B").memory_parts(), Some((0.0, 0.0)));
+        for value in ["", "unknown", "NaN / 2GiB", "-1MiB / 2GiB", "1watts / 2GiB"] {
+            assert!(memory(value).memory_parts().is_none(), "Accepted {value}");
+        }
+    }
     #[test]
     fn commands_reject_injection_and_options() {
         for s in ["", "-f", "x;rm -rf /", "$(id)", "name\nwhoami", "a/b"] {

@@ -9,6 +9,38 @@ impl Console {
         } else {
             egui::ThemePreference::Dark
         });
+        let scene = scene.strip_suffix("-light").unwrap_or(scene);
+        let scene = if matches!(scene, "logs-tail" | "logs-time") {
+            "logs"
+        } else {
+            scene
+        };
+        let expanded_logs = scene == "logs-expanded";
+        let scene = if expanded_logs { "logs" } else { scene };
+        if scene.starts_with("login-reference") || scene == "login-appearance" {
+            let now = chrono::Utc::now().timestamp_millis();
+            self.profiles = [
+                ("vultr-vm", "139.180.185.2", 22, "root", "password", 0),
+                ("prod-worker-01", "10.24.0.142", 2222, "ubuntu", "key", 2),
+                ("edge-gateway", "172.105.48.91", 22, "admin", "key", 5),
+            ]
+            .into_iter()
+            .map(|(name, host, port, username, auth_mode, days)| Profile {
+                id: format!("qa-{name}"),
+                name: name.into(),
+                host: host.into(),
+                port,
+                username: username.into(),
+                auth_mode: auth_mode.into(),
+                save_credentials: false,
+                updated_at: now - days * 86_400_000,
+            })
+            .collect();
+            self.apply_profile(self.profiles[0].clone());
+            self.form.credentials.password = "preview-only".into();
+            self.form.key = scene == "login-reference-key";
+            return;
+        }
         if scene == "profiles" {
             self.form.host = "192.0.2.10".into();
             self.form.username = "ubuntu".into();
@@ -70,7 +102,56 @@ impl Console {
         self.cpu_history = (0..40)
             .map(|i| 20.0 + (i as f64 / 3.0).sin() * 8.0)
             .collect();
-        self.mem_history = (0..40).map(|i| 24.0 + i as f64 / 40.0).collect();
+        self.host_details = Some((parse_host_details("===HOST:system===\nLinux 6.8\nUbuntu 24.04.1 LTS\n===HOST:memory===\nCached: 131072 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n===HOST:disk===\n/dev/vda1 ext4 24012390 15392000 8620390 64% /\n/dev/vda1 100 18 82 18% /\n===HOST:network===\neth0 00000000 1\n===HOST:counters===\neth0: 48200000000 0 0 0 0 0 0 0 112900000000 0\n===HOST:sockets===\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 *:443 *:* users:((\"ghosttube\",pid=2,fd=4))\ntcp LISTEN 0 128 127.0.0.1:8080 *:* users:((\"docker-proxy\",pid=3,fd=5))\nudp UNCONN 0 0 127.0.0.53:53 *:* users:((\"systemd-resolve\",pid=4,fd=6))\n===HOST:processes===\n812 root 1.8 72600 dockerd\n993 root 0.7 68946 ghosttube\n1 root 0.3 12400 systemd\n19402 root 0.1 6200 sshd\n===HOST:firewall===\nStatus: active\n===HOST:fail2ban===\nNumber of jail: 1\nJail list: sshd\n").unwrap(), std::time::Instant::now()));
+        let network = self
+            .host_details
+            .as_mut()
+            .unwrap()
+            .0
+            .network
+            .as_mut()
+            .unwrap();
+        network.rx_rate = Some(1_390_000.0);
+        network.tx_rate = Some(578_000.0);
+        self.ssh_details = SshDetails {
+            cipher: "chacha20-poly1305@openssh.com".into(),
+            fingerprint: "SHA256:qa-preview-fingerprint-only".into(),
+        };
+        if scene.starts_with("workspace-reference") {
+            self.connection = "root@139.180.185.2".into();
+            self.form.label = "vultr".into();
+            self.metrics = Some(Metrics {
+                cpu: 2.8,
+                cpus: 1,
+                uptime: (42 * 24 + 7) * 3600,
+                load: [2.58, 2.10, 1.08],
+                hostname: "vultr-tokyo-1".into(),
+                mem: Some(Usage {
+                    total: 955.7 * 1048576.0,
+                    used: 657.0 * 1048576.0,
+                    available: 298.0 * 1048576.0,
+                    pct: 68.7,
+                }),
+                disk: Some(Usage {
+                    total: 22.9e9,
+                    used: 14.7e9,
+                    available: 7.2e9,
+                    pct: 64.1,
+                }),
+            });
+            self.cpu_history = (0..40).map(|i| 2.0 + ((i * 7 % 11) as f64) * 3.5).collect();
+            self.terminals.clear();
+            self.terminal_sequence = 0;
+            self.new_terminal(None);
+            self.terminals[0].feed(b"\x1b[38;2;52;211;153mroot@vultr\x1b[0m : \x1b[38;2;96;165;250m~\x1b[0m # uptime && uname -sr\r\n 22:08:09 up 42 days, 7:14, 1 user, load average: 2.58, 2.10, 1.08\r\n Linux 6.8.0-45-generic\r\n\r\n\x1b[38;2;52;211;153mroot@vultr\x1b[0m:~# ",None);
+            self.radar_tab = if scene.ends_with("processes") {
+                workspace::RadarTab::Processes
+            } else if scene.ends_with("security") {
+                workspace::RadarTab::Security
+            } else {
+                workspace::RadarTab::Network
+            };
+        }
         let containers = vec![
             Container {
                 id: "abc123def456".into(),
@@ -103,21 +184,66 @@ impl Console {
                 memory: "84 MiB / 8 GiB".into(),
             },
         ];
+        let reference = matches!(
+            scene,
+            "docker-reference" | "table-reference" | "logs-reference"
+        );
+        let containers = if reference {
+            self.connection = "root@139.180.185.2".into();
+            self.metrics.as_mut().unwrap().uptime = (41 * 24 + 23) * 3600;
+            self.metrics.as_mut().unwrap().load = [0.0; 3];
+            vec![Container {
+                id: "7038eb8cfaa3".into(),
+                name: "ghosttube".into(),
+                image: "korebhaumik/ghosttube:2026-10-11-19-31-27c8bb57".into(),
+                status: "Up 12 days (healthy)".into(),
+                state: "running".into(),
+                ports: String::new(),
+                cpu: "0.01%".into(),
+                memory: "67.33MiB / 448MiB".into(),
+            }]
+        } else {
+            if scene.starts_with("workspace-reference") {
+                containers.into_iter().take(1).collect()
+            } else {
+                containers
+            }
+        };
         self.containers = Some(Ok(containers.clone().into()));
+        if scene == "logs-reference" {
+            self.docker_view = true;
+            self.select_container(containers[0].clone(), false);
+            self.inspect.insert(containers[0].id.clone(),Ok(serde_json::json!({"Id":containers[0].id,"Config":{"Image":containers[0].image,"Cmd":["/app/ghosttube"]}})));
+            self.logs.as_mut().unwrap().qa_reference();
+            return;
+        }
+
         if scene.starts_with("split") {
             self.set_layout(Layout::Columns);
             self.terminals[1].feed(b"\x1b[32mroot@production-vm\x1b[0m:~# uptime\r\n 10:23:41 up 2 days, 3:30, 1 user, load average: 0.82, 0.63, 0.44\r\n\r\nroot@production-vm:~# ", None);
         }
-        if ["docker", "table", "logs", "inspect"].contains(&scene) {
+        if [
+            "docker",
+            "table",
+            "logs",
+            "inspect",
+            "docker-reference",
+            "table-reference",
+        ]
+        .contains(&scene)
+        {
             self.docker_view = true;
         }
-        if scene == "table" {
+        if scene == "table" || scene == "table-reference" {
             self.table = true;
         }
         if scene == "logs" || scene == "inspect" {
             self.select_container(containers[0].clone(), scene == "inspect");
             self.inspect.insert(containers[0].id.clone(), Ok(serde_json::json!({"Id":"abc123def456", "Created":"2026-10-25T10:00:00Z", "Image":"sha256:9e01d42f", "Config":{"Image":"nginx:alpine", "Cmd":["nginx", "-g", "daemon off;"], "Entrypoint":["/docker-entrypoint.sh"], "Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NGINX_VERSION=1.27.5", "PORT=80"]}, "Mounts":[{"Type":"bind", "Source":"/srv/nginx.conf", "Destination":"/etc/nginx/nginx.conf", "RW":false}], "NetworkSettings":{"Networks":{"bridge":{"IPAddress":"172.17.0.2", "Gateway":"172.17.0.1", "MacAddress":"02:42:ac:11:00:02"}}}})));
             self.logs.as_mut().unwrap().receive(Ok((0..30).map(|i| format!("2026-10-26T10:00:{i:02}.000Z {{\"level\":\"{}\",\"msg\":\"{}\",\"request_id\":{}}}\n", if i % 7 == 0 { "warn" } else { "info" }, if i % 7 == 0 { "Retrying upstream request" } else { "GET /health 200 OK" }, 1000 + i)).collect()));
+            if expanded_logs {
+                self.logs.as_mut().unwrap().qa_expanded();
+            }
         }
     }
 }

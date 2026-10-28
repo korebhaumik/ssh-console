@@ -2,6 +2,13 @@
 //! with readable system typography and a single set of interaction states.
 use eframe::egui::{self, Color32, FontId, Frame, Response, RichText, Sense, Stroke, Vec2};
 
+pub mod console;
+pub mod docker;
+pub mod login;
+mod select;
+pub mod workspace;
+pub use select::{dropdown, dropdown_value};
+
 pub const ACCENT: Color32 = Color32::from_rgb(76, 115, 236);
 pub const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
 pub const RED: Color32 = Color32::from_rgb(248, 113, 113);
@@ -51,24 +58,43 @@ pub fn palette(ui: &egui::Ui) -> Palette {
     Palette::new(ui.visuals().dark_mode)
 }
 
+/// Bound the font atlas to 4096² texels rather than the driver's 16384² limit.
+/// Glyphs still rasterize at the native Retina scale; egui grows/recycles its
+/// atlas normally. Never advertise more than the renderer actually supports.
+pub fn limit_texture_size(input: &mut egui::RawInput) {
+    if let Some(limit) = &mut input.max_texture_side {
+        *limit = (*limit).min(4096);
+    }
+}
+
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    for (path, name, family) in [
-        (
-            "/System/Library/Fonts/SFNS.ttf",
-            "System",
-            egui::FontFamily::Proportional,
-        ),
-        (
-            "/System/Library/Fonts/Menlo.ttc",
-            "Menlo",
-            egui::FontFamily::Monospace,
-        ),
-    ] {
-        if let Ok(data) = std::fs::read(path) {
+    // egui clones owned font bytes into each parser. Pin these two immutable
+    // system files once so parsers can borrow them, just like embedded fonts.
+    // This is a fixed process-lifetime cache, never one allocation per window.
+    static SYSTEM_FONTS: std::sync::LazyLock<[Option<&'static [u8]>; 2]> =
+        std::sync::LazyLock::new(|| {
+            [
+                "/System/Library/Fonts/SFNS.ttf",
+                "/System/Library/Fonts/Menlo.ttc",
+            ]
+            .map(|path| {
+                std::fs::read(path)
+                    .ok()
+                    .map(|bytes| &*Box::leak(bytes.into_boxed_slice()))
+            })
+        });
+    for ((name, family), bytes) in [
+        ("System", egui::FontFamily::Proportional),
+        ("Menlo", egui::FontFamily::Monospace),
+    ]
+    .into_iter()
+    .zip(SYSTEM_FONTS.iter())
+    {
+        if let Some(data) = bytes {
             fonts
                 .font_data
-                .insert(name.into(), egui::FontData::from_owned(data).into());
+                .insert(name.into(), egui::FontData::from_static(data).into());
             fonts
                 .families
                 .entry(family)
@@ -76,6 +102,52 @@ pub fn install(ctx: &egui::Context) {
                 .insert(0, name.into());
         }
     }
+    for (name, bytes) in [
+        (
+            docker::SANS,
+            include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice(),
+        ),
+        (
+            docker::MEDIUM,
+            include_bytes!("../assets/fonts/Inter-Medium.ttf").as_slice(),
+        ),
+        (
+            docker::SEMIBOLD,
+            include_bytes!("../assets/fonts/Inter-Semibold.ttf").as_slice(),
+        ),
+        (
+            docker::MONO,
+            include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_static(bytes).into());
+        let fallback = if name == docker::MONO {
+            egui::FontFamily::Monospace
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let mut family = vec![name.to_owned()];
+        family.extend(fonts.families[&fallback].iter().cloned());
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(name.into()), family);
+    }
+    fonts.font_data.insert(
+        console::SEMIBOLD.into(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/JetBrainsMono-Semibold.ttf"))
+            .into(),
+    );
+    let mut semibold = vec![console::SEMIBOLD.to_owned()];
+    semibold.extend(
+        fonts.families[&egui::FontFamily::Name(docker::MONO.into())]
+            .iter()
+            .cloned(),
+    );
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(console::SEMIBOLD.into()), semibold);
     ctx.set_fonts(fonts);
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let p = Palette::new(theme == egui::Theme::Dark);
@@ -169,14 +241,6 @@ pub fn card(ui: &egui::Ui) -> Frame {
         .stroke(Stroke::new(1.0_f32, p.border))
         .corner_radius(12.0)
 }
-pub fn inset(ui: &egui::Ui) -> Frame {
-    let p = palette(ui);
-    Frame::new()
-        .fill(p.input)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(8.0)
-        .inner_margin(12.0)
-}
 pub fn caption(ui: &mut egui::Ui, label: &str) {
     ui.label(
         RichText::new(label.trim_start_matches("# "))
@@ -187,6 +251,22 @@ pub fn caption(ui: &mut egui::Ui, label: &str) {
 }
 pub fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(11.0).color(palette(ui).muted));
+}
+/// `Ui::add_sized` centers its contents. Text columns need a stable left edge.
+pub fn truncated_label(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    text: impl Into<egui::WidgetText>,
+) -> Response {
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(size);
+            ui.add(egui::Label::new(text).truncate())
+        },
+    )
+    .inner
 }
 pub fn field<'a>(value: &'a mut String, hint: &'a str) -> egui::TextEdit<'a> {
     egui::TextEdit::singleline(value)
@@ -244,6 +324,8 @@ pub fn message(ui: &mut egui::Ui, text: &str, error: bool) {
 pub enum Icon {
     Terminal,
     Server,
+    Shield,
+    Import,
     Container,
     Key,
     Lock,
@@ -257,16 +339,35 @@ pub enum Icon {
     Single,
     Maximize,
     Chart,
+    Activity,
+    Zap,
+    MemoryStick,
     Refresh,
     Copy,
     Download,
-    Settings,
+    Sliders,
     Arrow,
     Check,
     Grid,
     List,
     Alert,
     Folder,
+    Logs,
+    Inspect,
+    Cpu,
+    Memory,
+    Network,
+    More,
+    Stop,
+    Pause,
+    Play,
+    ChevronRight,
+    ChevronDown,
+    ChevronUp,
+    Layers,
+    Image,
+    Clock,
+    Plug,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -279,6 +380,9 @@ pub enum Kind {
 
 pub fn button(ui: &mut egui::Ui, symbol: Icon, label: &str, kind: Kind) -> Response {
     control(ui, symbol, label, kind, 32.0, None)
+}
+pub fn compact_button(ui: &mut egui::Ui, symbol: Icon, label: &str, kind: Kind) -> Response {
+    control(ui, symbol, label, kind, 25.0, None)
 }
 pub fn icon_button(ui: &mut egui::Ui, symbol: Icon, tooltip: &str, selected: bool) -> Response {
     let response = control(
@@ -299,29 +403,6 @@ pub fn icon_button(ui: &mut egui::Ui, symbol: Icon, tooltip: &str, selected: boo
     });
     response
 }
-pub fn primary(ui: &mut egui::Ui, symbol: Icon, label: &str, width: f32) -> Response {
-    control(ui, symbol, label, Kind::Primary, 40.0, Some(width))
-}
-pub fn segment(
-    ui: &mut egui::Ui,
-    symbol: Icon,
-    label: &str,
-    selected: bool,
-    width: f32,
-) -> Response {
-    control(
-        ui,
-        symbol,
-        label,
-        if selected {
-            Kind::Selected
-        } else {
-            Kind::Ghost
-        },
-        32.0,
-        Some(width),
-    )
-}
 fn control(
     ui: &mut egui::Ui,
     symbol: Icon,
@@ -337,9 +418,11 @@ fn control(
         Kind::Danger => RED,
         _ => p.text,
     };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(12.0), color);
+    let galley = ui.painter().layout_no_wrap(
+        label.into(),
+        egui::TextStyle::Button.resolve(ui.style()),
+        color,
+    );
     let w = width.unwrap_or(if label.is_empty() {
         height
     } else {
@@ -381,7 +464,13 @@ fn control(
         ),
     };
     let painter = ui.painter().clone();
-    painter.rect(rect, 7.0, fill, border, egui::StrokeKind::Inside);
+    painter.rect(
+        rect,
+        if height <= 25.0 { 3.0 } else { 7.0 },
+        fill,
+        border,
+        egui::StrokeKind::Inside,
+    );
     if response.has_focus() {
         painter.rect_stroke(
             rect.expand(2.0),
@@ -417,7 +506,7 @@ pub fn icon(ui: &mut egui::Ui, symbol: Icon, color: Color32, size: f32) {
 fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32, size: f32) {
     let s = size / 24.0;
     let at = |x: f32, y: f32| center + Vec2::new(x - 12.0, y - 12.0) * s;
-    let stroke = Stroke::new(1.6_f32, color);
+    let stroke = Stroke::new((1.8 * s).clamp(1.0, 2.0), color);
     let line = |points: &[(f32, f32)]| {
         p.add(egui::Shape::line(
             points.iter().map(|&(x, y)| at(x, y)).collect(),
@@ -433,15 +522,80 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
         );
     };
     match icon {
+        Icon::Shield => {
+            line(&[
+                (12.0, 2.0),
+                (21.0, 6.0),
+                (20.0, 15.0),
+                (17.0, 19.0),
+                (12.0, 22.0),
+                (7.0, 19.0),
+                (4.0, 15.0),
+                (3.0, 6.0),
+                (12.0, 2.0),
+            ]);
+            line(&[(8.0, 11.0), (11.0, 14.0), (16.0, 9.0)]);
+        }
+        Icon::Import => {
+            line(&[
+                (3.0, 8.0),
+                (3.0, 4.0),
+                (10.0, 4.0),
+                (13.0, 7.0),
+                (22.0, 7.0),
+                (22.0, 21.0),
+                (3.0, 21.0),
+                (3.0, 16.0),
+            ]);
+            line(&[(2.0, 12.0), (13.0, 12.0), (9.0, 8.0)]);
+            line(&[(13.0, 12.0), (9.0, 16.0)]);
+        }
+        Icon::Layers => {
+            line(&[
+                (12.0, 3.0),
+                (22.0, 8.0),
+                (12.0, 13.0),
+                (2.0, 8.0),
+                (12.0, 3.0),
+            ]);
+            line(&[(2.0, 12.0), (12.0, 17.0), (22.0, 12.0)]);
+            line(&[(2.0, 16.0), (12.0, 21.0), (22.0, 16.0)]);
+        }
+        Icon::Image => {
+            p.circle_stroke(at(12.0, 12.0), 10.0 * s, stroke);
+            p.circle_stroke(at(12.0, 12.0), 2.0 * s, stroke);
+        }
+        Icon::Clock => {
+            p.circle_stroke(at(12.0, 12.0), 10.0 * s, stroke);
+            line(&[(12.0, 6.0), (12.0, 12.0), (16.0, 14.0)]);
+        }
+        Icon::Plug => {
+            line(&[(12.0, 5.0), (9.0, 8.0), (16.0, 15.0), (19.0, 12.0)]);
+            line(&[
+                (7.0, 9.0),
+                (4.0, 12.0),
+                (4.0, 16.0),
+                (8.0, 20.0),
+                (12.0, 20.0),
+                (15.0, 17.0),
+            ]);
+            line(&[(2.0, 22.0), (5.0, 19.0)]);
+            line(&[(17.0, 4.0), (22.0, 4.0), (19.0, 8.0), (23.0, 8.0)]);
+        }
         Icon::Terminal => {
             line(&[(4.0, 6.0), (10.0, 12.0), (4.0, 18.0)]);
             line(&[(13.0, 18.0), (21.0, 18.0)]);
         }
         Icon::Server => {
-            rect(3.0, 21.0);
-            line(&[(3.0, 12.0), (21.0, 12.0)]);
-            p.circle_filled(at(7.0, 8.0), s, color);
-            p.circle_filled(at(7.0, 16.0), s, color);
+            for y in [3.0, 14.0] {
+                p.rect_stroke(
+                    egui::Rect::from_min_max(at(2.0, y), at(22.0, y + 7.0)),
+                    s,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+                p.circle_filled(at(6.0, y + 3.5), s, color);
+            }
         }
         Icon::Container => {
             line(&[
@@ -457,9 +611,15 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(12.0, 12.0), (12.0, 22.0)]);
         }
         Icon::Key => {
-            p.circle_stroke(at(8.0, 8.0), 5.0 * s, stroke);
-            line(&[(12.0, 12.0), (21.0, 21.0)]);
-            line(&[(16.0, 16.0), (19.0, 13.0)]);
+            p.circle_stroke(at(16.0, 8.0), 5.0 * s, stroke);
+            line(&[
+                (12.0, 12.0),
+                (3.0, 21.0),
+                (7.0, 21.0),
+                (7.0, 17.0),
+                (11.0, 17.0),
+                (11.0, 13.0),
+            ]);
         }
         Icon::Lock => {
             p.rect_stroke(
@@ -520,23 +680,50 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(4.0, 15.0), (4.0, 20.0), (9.0, 20.0)]);
             line(&[(15.0, 20.0), (20.0, 20.0), (20.0, 15.0)]);
         }
+        Icon::Activity => line(&[
+            (2.0, 12.0),
+            (6.0, 12.0),
+            (9.0, 3.0),
+            (14.0, 21.0),
+            (17.0, 12.0),
+            (22.0, 12.0),
+        ]),
+        Icon::Zap => line(&[
+            (13.0, 2.0),
+            (3.0, 14.0),
+            (11.0, 14.0),
+            (10.0, 22.0),
+            (21.0, 9.0),
+            (13.0, 9.0),
+            (13.0, 2.0),
+        ]),
+        Icon::MemoryStick => {
+            p.rect_stroke(
+                egui::Rect::from_min_max(at(2.0, 6.0), at(22.0, 17.0)),
+                2.0 * s,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            for x in [6.0, 10.0, 14.0, 18.0] {
+                line(&[(x, 10.0), (x, 13.0)]);
+                line(&[(x, 17.0), (x, 20.0)]);
+            }
+        }
         Icon::Chart => {
             line(&[(3.0, 19.0), (3.0, 5.0)]);
             line(&[(3.0, 19.0), (22.0, 19.0)]);
             line(&[(5.0, 14.0), (10.0, 9.0), (14.0, 12.0), (20.0, 5.0)]);
         }
         Icon::Refresh => {
-            line(&[
-                (20.0, 9.0),
-                (17.0, 4.0),
-                (10.0, 3.0),
-                (5.0, 7.0),
-                (3.0, 13.0),
-                (6.0, 19.0),
-                (13.0, 21.0),
-                (19.0, 17.0),
-            ]);
-            line(&[(20.0, 3.0), (20.0, 9.0), (14.0, 9.0)]);
+            let points: Vec<_> = (0..=40)
+                .map(|i| {
+                    let angle = i as f32 / 40.0 * std::f32::consts::PI * 1.75;
+                    at(12.0 + angle.cos() * 9.0, 12.0 + angle.sin() * 9.0)
+                })
+                .collect();
+            p.add(egui::Shape::line(points, stroke));
+            line(&[(18.36, 5.64), (21.0, 8.0)]);
+            line(&[(16.0, 8.0), (21.0, 8.0), (21.0, 3.0)]);
         }
         Icon::Copy => {
             p.rect_stroke(
@@ -597,16 +784,105 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
                 (2.0, 6.0),
             ]);
         }
-        Icon::Settings => {
-            p.circle_stroke(center, 7.0 * s, stroke);
-            p.circle_stroke(center, 2.5 * s, stroke);
-            for (x, y) in [(0.0, 9.0), (9.0, 0.0), (0.0, -9.0), (-9.0, 0.0)] {
-                line(&[
-                    (12.0 + x * 0.7, 12.0 + y * 0.7),
-                    (12.0 + x * 1.15, 12.0 + y * 1.15),
-                ]);
+        Icon::Sliders => {
+            line(&[(3.0, 7.0), (12.0, 7.0)]);
+            line(&[(18.0, 7.0), (21.0, 7.0)]);
+            p.circle_stroke(at(15.0, 7.0), 3.0 * s, stroke);
+            line(&[(3.0, 17.0), (6.0, 17.0)]);
+            line(&[(12.0, 17.0), (21.0, 17.0)]);
+            p.circle_stroke(at(9.0, 17.0), 3.0 * s, stroke);
+        }
+        Icon::Logs => {
+            line(&[
+                (14.0, 2.0),
+                (5.0, 2.0),
+                (4.0, 3.0),
+                (4.0, 21.0),
+                (5.0, 22.0),
+                (19.0, 22.0),
+                (20.0, 21.0),
+                (20.0, 8.0),
+                (14.0, 2.0),
+            ]);
+            line(&[(14.0, 2.0), (14.0, 8.0), (20.0, 8.0)]);
+            line(&[(8.0, 13.0), (16.0, 13.0)]);
+            line(&[(8.0, 17.0), (16.0, 17.0)]);
+            line(&[(8.0, 9.0), (9.0, 9.0)]);
+        }
+        Icon::Inspect => {
+            line(&[(7.0, 3.0), (3.0, 3.0), (3.0, 9.0)]);
+            line(&[(17.0, 3.0), (21.0, 3.0), (21.0, 9.0)]);
+            line(&[(3.0, 15.0), (3.0, 21.0), (9.0, 21.0)]);
+            p.circle_stroke(at(12.0, 11.0), 4.5 * s, stroke);
+            line(&[(15.5, 14.5), (21.0, 20.0)]);
+        }
+        Icon::Cpu => {
+            p.rect_stroke(
+                egui::Rect::from_min_max(at(4.0, 4.0), at(20.0, 20.0)),
+                2.0 * s,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            p.rect_stroke(
+                egui::Rect::from_min_max(at(9.0, 9.0), at(15.0, 15.0)),
+                0.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            for n in [9.0, 15.0] {
+                line(&[(n, 1.0), (n, 4.0)]);
+                line(&[(n, 20.0), (n, 23.0)]);
+                line(&[(1.0, n), (4.0, n)]);
+                line(&[(20.0, n), (23.0, n)]);
             }
         }
+        Icon::Memory => {
+            line(&[
+                (5.0, 4.0),
+                (19.0, 4.0),
+                (22.0, 12.0),
+                (22.0, 19.0),
+                (2.0, 19.0),
+                (2.0, 12.0),
+                (5.0, 4.0),
+            ]);
+            line(&[(2.0, 12.0), (22.0, 12.0)]);
+            p.circle_filled(at(6.0, 16.0), s, color);
+            p.circle_filled(at(10.0, 16.0), s, color);
+        }
+        Icon::Network => {
+            for (x, y) in [(9.0, 2.0), (3.0, 16.0), (15.0, 16.0)] {
+                p.rect_stroke(
+                    egui::Rect::from_min_max(at(x, y), at(x + 6.0, y + 6.0)),
+                    s,
+                    stroke,
+                    egui::StrokeKind::Middle,
+                );
+            }
+            line(&[(12.0, 8.0), (12.0, 12.0)]);
+            line(&[(6.0, 16.0), (6.0, 12.0), (18.0, 12.0), (18.0, 16.0)]);
+        }
+        Icon::More => {
+            for x in [5.0, 12.0, 19.0] {
+                p.circle_filled(at(x, 12.0), 1.5 * s, color);
+            }
+        }
+        Icon::Stop => {
+            p.rect_stroke(
+                egui::Rect::from_min_max(at(5.0, 5.0), at(19.0, 19.0)),
+                2.0 * s,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        Icon::Pause => {
+            line(&[(8.0, 5.0), (8.0, 19.0)]);
+            line(&[(16.0, 5.0), (16.0, 19.0)]);
+        }
+        Icon::Play => line(&[(7.0, 4.0), (20.0, 12.0), (7.0, 20.0), (7.0, 4.0)]),
+        Icon::ChevronRight => line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)]),
+        Icon::ChevronDown => line(&[(5.0, 9.0), (12.0, 16.0), (19.0, 9.0)]),
+        Icon::ChevronUp => line(&[(5.0, 15.0), (12.0, 8.0), (19.0, 15.0)]),
     }
 }
 
@@ -629,9 +905,96 @@ pub fn copy_button(ui: &mut egui::Ui, label: &str, text: &str) {
     }
 }
 
+/// Reserve the reference's titlebar height while retaining native macOS traffic lights.
+pub fn native_titlebar(ctx: &egui::Context) {
+    native_titlebar_height(ctx, 36.0);
+}
+pub fn native_titlebar_height(ctx: &egui::Context, height: f32) {
+    let c = docker::Colors::new(ctx.style().visuals.dark_mode);
+    egui::TopBottomPanel::top("native-titlebar")
+        .exact_height(height)
+        .frame(Frame::new().fill(c.toolbar))
+        .show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let drag = ui.interact(rect, ui.id().with("title-drag"), Sense::click_and_drag());
+            if drag.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if drag.double_clicked() {
+                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+            ui.painter().hline(
+                rect.x_range(),
+                rect.bottom() - 0.5,
+                Stroke::new(1.0_f32, c.border),
+            );
+            docker::label(
+                ui,
+                egui::Rect::from_min_size(
+                    rect.min + Vec2::new(84.0, 0.0),
+                    Vec2::new(300.0, height),
+                ),
+                "Console — SSH & Docker",
+                12.0,
+                docker::SEMIBOLD,
+                c.muted,
+            );
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn atlas_budget_respects_renderer_limits_and_native_text_scale() {
+        for renderer_limit in [2048, 16384] {
+            let ctx = egui::Context::default();
+            install(&ctx);
+            ctx.set_pixels_per_point(2.0);
+            let mut input = egui::RawInput {
+                max_texture_side: Some(renderer_limit),
+                ..Default::default()
+            };
+            limit_texture_size(&mut input);
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.label("Retina • café → λ 🐳");
+                });
+                ctx.fonts(|fonts| {
+                    assert_eq!(fonts.max_texture_side(), renderer_limit.min(4096));
+                    assert!(fonts.font_image_size()[0] <= 4096);
+                });
+                assert_eq!(ctx.pixels_per_point(), 2.0);
+            });
+        }
+    }
+    #[test]
+    fn system_fonts_share_immutable_bytes_across_contexts() {
+        let backing = || {
+            let ctx = egui::Context::default();
+            install(&ctx);
+            let mut fonts = Vec::new();
+            let _ = ctx.run(Default::default(), |ctx| {
+                fonts = ctx.fonts(|view| {
+                    ["System", "Menlo"]
+                        .iter()
+                        .filter_map(|name| view.definitions().font_data.get(*name))
+                        .map(|data| match &data.font {
+                            std::borrow::Cow::Borrowed(bytes) => {
+                                (bytes.as_ptr() as usize, bytes.len())
+                            }
+                            std::borrow::Cow::Owned(_) => {
+                                panic!("System font bytes would be copied into each parser")
+                            }
+                        })
+                        .collect()
+                });
+            });
+            fonts
+        };
+        assert_eq!(backing(), backing());
+    }
     #[test]
     fn controls_support_keyboard_activation_and_disabled_states() {
         let ctx = egui::Context::default();

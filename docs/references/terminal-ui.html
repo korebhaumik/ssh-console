@@ -1,0 +1,2450 @@
+<!DOCTYPE html>
+<html lang="en" class="dark" style="background-color: #080b10; color: #e2e8f0; color-scheme: dark;">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Console — SSH & Docker</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: JetBrains Mono & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            termBg: '#080b10',
+            termModal: '#0b0f17',
+            termViewport: '#05070a',
+            termSurface: '#0d121b',
+            termBorder: '#1a2232',
+            termBorderBright: '#263248',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Authentic Terminal / Console Base Styling */
+    html, body, #app-root {
+      background-color: #080b10 !important;
+      color: #d8e1ee !important;
+      color-scheme: dark;
+      margin: 0;
+      padding: 0;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle ambient dot grid for login canvas */
+    .console-grid-bg {
+      background-color: #080b10;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.10), transparent 55%),
+        radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 24px 24px;
+    }
+
+    /* Signature active blue terminal button/tab */
+    .term-active-blue {
+      background: rgba(37, 99, 235, 0.22) !important;
+      border: 1px solid rgba(59, 130, 246, 0.52) !important;
+      color: #93c5fd !important;
+    }
+    .term-active-blue:hover {
+      background: rgba(37, 99, 235, 0.30) !important;
+    }
+
+    /* Primary Connect CTA button */
+    .term-cta-blue {
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      border: 1px solid #3b82f6;
+      color: #f8fafc;
+      box-shadow: 0 4px 20px -2px rgba(37, 99, 235, 0.45);
+      transition: all 0.15s ease;
+    }
+    .term-cta-blue:hover {
+      background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+      box-shadow: 0 6px 24px -2px rgba(59, 130, 246, 0.55);
+    }
+
+    /* Signature green running badge */
+    .term-badge-running {
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.32);
+      color: #34d399;
+    }
+
+    /* Crisp 1px solid terminal surfaces */
+    .term-panel {
+      background-color: #0c1018;
+      border: 1px solid #1a2232;
+    }
+    .term-card {
+      background-color: #0d121b;
+      border: 1px solid #1c2536;
+      transition: border-color 0.12s ease;
+    }
+    .term-card:hover {
+      border-color: #29364f;
+    }
+
+    .term-btn {
+      background-color: #101622;
+      border: 1px solid #1e283a;
+      color: #cbd5e1;
+      transition: all 0.12s ease;
+    }
+    .term-btn:hover {
+      background-color: #161e2e;
+      border-color: #2c3a54;
+      color: #f8fafc;
+    }
+
+    .term-input {
+      background-color: #06090e;
+      border: 1px solid #1c2536;
+      color: #e2e8f0;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+    .term-input:focus {
+      border-color: rgba(59, 130, 246, 0.65);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+      outline: none;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #06080d;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1b2436;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #2a3752;
+    }
+
+    /* Log row hover & active guide */
+    .log-line-row {
+      border-left: 2px solid transparent;
+    }
+    .log-line-row:hover {
+      background-color: rgba(255, 255, 255, 0.025);
+    }
+    .log-line-expanded {
+      background-color: rgba(15, 23, 42, 0.45);
+      border-left-color: #3b82f6;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .pulse-dot {
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-500/30 selection:text-blue-200 overflow-x-hidden">
+
+  <div id="app-root" class="min-h-screen flex flex-col justify-between">
+
+    <!-- Terminal Toast Notification -->
+    <div id="toast" style="background-color: #0f1522; border-color: #28354e;" class="fixed bottom-9 right-4 z-50 transform translate-y-12 opacity-0 pointer-events-none transition-all duration-150 border text-slate-200 px-3 py-1.5 rounded text-[11px] font-mono shadow-2xl flex items-center gap-2">
+      <span class="text-emerald-400">&gt;_</span>
+      <span id="toast-message">Copied to clipboard</span>
+    </div>
+
+    <!-- 1A. NATIVE MACOS WINDOW TITLEBAR (Single unified outer window chrome) -->
+    <div style="background-color: #0b0e14; border-bottom: 1px solid #161d2a;" class="h-9 px-3.5 flex items-center justify-between select-none text-xs shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56] inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e] inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f] inline-block"></span>
+        </div>
+        <span class="font-sans text-[11px] font-medium text-slate-400 ml-1">Console — SSH &amp; Docker</span>
+      </div>
+
+      <!-- Interactive Prototype Screen Switcher -->
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500 hidden sm:inline mr-1">Preview Screen:</span>
+        <button onclick="switchScreen('login')" id="preview-btn-login" class="px-2.5 py-0.5 rounded text-[10px] font-mono term-btn flex items-center gap-1">
+          <span>1. Login</span>
+        </button>
+        <button onclick="switchScreen('terminal')" id="preview-btn-terminal" class="px-2.5 py-0.5 rounded text-[10px] font-mono term-active-blue flex items-center gap-1">
+          <span>2. Terminals</span>
+        </button>
+        <button onclick="switchScreen('dashboard')" id="preview-btn-dashboard" class="px-2.5 py-0.5 rounded text-[10px] font-mono term-btn flex items-center gap-1">
+          <span>3. Containers</span>
+        </button>
+        <button onclick="switchScreen('logs')" id="preview-btn-logs" class="px-2.5 py-0.5 rounded text-[10px] font-mono term-btn flex items-center gap-1">
+          <span>4. Logs Modal</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SCREEN 1: REVAMPED SSH LOGIN / CONNECT VIEW (No window-in-window!)    -->
+    <!-- ===================================================================== -->
+    <div id="screen-login" class="hidden flex-1 flex flex-col justify-between console-grid-bg">
+
+      <!-- Clean Top Console Ambient Bar (Replaces the duplicate inner window bar) -->
+      <header class="h-12 px-5 lg:px-8 flex items-center justify-between text-xs font-mono border-b border-[#141b27]/80">
+        <div class="flex items-center gap-2.5">
+          <span class="text-blue-400 font-semibold">&gt;_</span>
+          <span class="text-slate-100 font-semibold tracking-tight text-sm">console</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-400 border border-blue-500/25">SSH &bull; Docker</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="showToast('Imported 2 host profiles from ~/.ssh/config')" class="px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5">
+            <i data-lucide="folder-Input" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span>Import</span>
+          </button>
+          <button onclick="showToast('Exported encrypted hosts backup')" class="px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span>Export</span>
+          </button>
+          <span class="text-slate-800">|</span>
+          <button onclick="showToast('Theme: Console Dark Obsidian')" class="px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span>Appearance</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Centered Two-Column Connection Workbench (No fake window titlebar) -->
+      <div class="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8">
+        <div
+          style="background-color: #0b0f17; border: 1px solid #1c2638; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);"
+          class="w-full max-w-[880px] rounded-lg overflow-hidden grid grid-cols-1 md:grid-cols-12"
+        >
+          <!-- LEFT COLUMN: SAVED HOSTS SIDEBAR (5 cols on md+) -->
+          <div style="background-color: #080b11; border-right: 1px solid #182132;" class="md:col-span-5 p-5 flex flex-col justify-between">
+            <div>
+              <!-- Brand & Section Header -->
+              <div class="flex items-center justify-between mb-4">
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Saved Connections</span>
+                <button onclick="selectPresetHost('new')" class="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1 transition">
+                  <span>+ New host</span>
+                </button>
+              </div>
+
+              <!-- Interactive Saved Host List (Replaces the clunky dropdown) -->
+              <div id="saved-hosts-list" class="space-y-2">
+                <!-- Populated by renderSavedHosts() -->
+              </div>
+            </div>
+
+            <!-- Left Column Bottom Telemetry / Security Note -->
+            <div style="background-color: #0b1018; border: 1px solid #161f2e;" class="mt-6 rounded-md p-3 space-y-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-400 flex items-center gap-1.5">
+                  <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+                  <span>Ephemeral Vault</span>
+                </span>
+                <span class="text-[10px] text-emerald-400 font-mono">AES-256</span>
+              </div>
+              <p class="text-[11px] font-sans text-slate-400 leading-relaxed">
+                Credentials stay strictly in memory for this session and are wiped on disconnect.
+              </p>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: SSH CONNECTION FORM (7 cols on md+) -->
+          <div class="md:col-span-7 p-6 sm:p-7 flex flex-col justify-between">
+            <div>
+              <!-- Header + Live Remove / Status -->
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <div style="background-color: #10192b; border: 1px solid #233554;" class="w-10 h-10 rounded-md flex items-center justify-center shrink-0">
+                    <i data-lucide="server" class="w-5 h-5 text-blue-400"></i>
+                  </div>
+                  <div>
+                    <h1 class="text-lg font-sans font-semibold text-slate-100 tracking-tight">Connect to a host</h1>
+                    <p class="text-xs font-sans text-slate-400 mt-0.5">Your terminal, containers and telemetry. In one place.</p>
+                  </div>
+                </div>
+
+                <button
+                  id="btn-remove-host"
+                  onclick="removeActiveHost()"
+                  class="px-2 py-1 rounded text-[11px] text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-1"
+                  title="Remove saved connection"
+                >
+                  <span>&times;</span>
+                  <span>Remove</span>
+                </button>
+              </div>
+
+              <!-- Live SSH Command Preview Strip -->
+              <div style="background-color: #06090e; border: 1px solid #172030;" class="mt-4 px-3 py-2 rounded flex items-center justify-between text-xs font-mono">
+                <div class="flex items-center gap-2 truncate">
+                  <span class="text-blue-400 select-none">&gt;_</span>
+                  <span id="ssh-cli-preview" class="text-slate-200 truncate">ssh root@139.180.185.2 -p 22</span>
+                </div>
+                <button
+                  type="button"
+                  onclick="copyText(document.getElementById('ssh-cli-preview').innerText, 'Copied SSH command')"
+                  class="text-slate-500 hover:text-slate-300 ml-2 shrink-0"
+                  title="Copy SSH command"
+                >
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <!-- Form Fields -->
+              <form onsubmit="handleConnectSubmit(event)" class="mt-4 space-y-3.5">
+                <!-- Row 1: Host Address (3/4) + Port (1/4) -->
+                <div class="grid grid-cols-12 gap-3">
+                  <div class="col-span-8 sm:col-span-9">
+                    <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Host Address</label>
+                    <input
+                      id="input-host"
+                      type="text"
+                      value="139.180.185.2"
+                      oninput="updateSshPreview()"
+                      placeholder="hostname or IPv4 / IPv6"
+                      required
+                      class="term-input w-full px-3 py-2 rounded text-xs font-mono"
+                    />
+                  </div>
+                  <div class="col-span-4 sm:col-span-3">
+                    <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Port</label>
+                    <input
+                      id="input-port"
+                      type="number"
+                      value="22"
+                      oninput="updateSshPreview()"
+                      required
+                      class="term-input w-full px-3 py-2 rounded text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <!-- Row 2: Username + Label (Optional) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Username</label>
+                    <input
+                      id="input-user"
+                      type="text"
+                      value="root"
+                      oninput="updateSshPreview()"
+                      placeholder="root"
+                      required
+                      class="term-input w-full px-3 py-2 rounded text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">
+                      Label <span class="text-slate-600">&bull; Optional</span>
+                    </label>
+                    <input
+                      id="input-label"
+                      type="text"
+                      value="vultr-vm"
+                      placeholder="e.g. prod-api"
+                      class="term-input w-full px-3 py-2 rounded text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <!-- Row 3: Authentication Segmented Switcher -->
+                <div>
+                  <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">Authentication</label>
+                  <div style="background-color: #06090e; border: 1px solid #1a2334;" class="p-1 rounded-md grid grid-cols-2 gap-1 text-xs">
+                    <button
+                      type="button"
+                      onclick="setAuthMode('password')"
+                      id="auth-tab-password"
+                      class="py-1.5 px-3 rounded term-active-blue flex items-center justify-center gap-2 font-mono transition"
+                    >
+                      <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                      <span>Password</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick="setAuthMode('key')"
+                      id="auth-tab-key"
+                      class="py-1.5 px-3 rounded text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-2 font-mono transition"
+                    >
+                      <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                      <span>Private key</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Row 4A: Password Input (with Eye Icon INSIDE the input box) -->
+                <div id="auth-panel-password">
+                  <div class="relative flex items-center">
+                    <input
+                      id="input-password"
+                      type="password"
+                      value="••••••••••••"
+                      placeholder="Enter your password"
+                      class="term-input w-full pl-3 pr-9 py-2 rounded text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onclick="togglePasswordVisibility()"
+                      class="absolute right-2.5 text-slate-400 hover:text-slate-200 transition"
+                      title="Toggle password visibility"
+                    >
+                      <i id="eye-icon" data-lucide="eye" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Row 4B: Private Key Input (Hidden by default) -->
+                <div id="auth-panel-key" class="hidden">
+                  <textarea
+                    rows="2"
+                    placeholder="-----BEGIN OPENSSH PRIVATE KEY----- or ~/.ssh/id_ed25519"
+                    class="term-input w-full px-3 py-2 rounded text-xs font-mono resize-none"
+                  >~/.ssh/id_ed25519</textarea>
+                </div>
+
+                <!-- Row 5: Clean Checkbox Row (No longer wrapped in an oversized bordered box) -->
+                <div class="pt-0.5 flex items-center justify-between text-xs font-sans">
+                  <label class="flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked
+                      class="w-3.5 h-3.5 rounded bg-[#06090e] border-[#26344d] text-blue-500 focus:ring-0"
+                    />
+                    <span>Remember this host</span>
+                  </label>
+
+                  <span class="text-[11px] font-mono text-slate-500">SSH-2.0 &bull; Auto-reconnect</span>
+                </div>
+
+                <!-- Row 6: Primary Connect Session Button -->
+                <button
+                  type="submit"
+                  class="w-full py-2.5 px-4 rounded-md text-xs font-sans font-medium term-cta-blue flex items-center justify-center gap-2 mt-2"
+                >
+                  <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                  <span>Connect session</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle Login Footer -->
+      <footer class="h-8 px-6 flex items-center justify-between text-[11px] font-mono text-slate-500 border-t border-[#141b27]/80">
+        <span>console v2.4.0 &bull; local ssh-agent ready</span>
+        <span>Press <span class="text-slate-300">Enter</span> to connect</span>
+      </footer>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SCREEN 2: REVAMPED SSH TERMINAL & HOST TELEMETRY WORKBENCH            -->
+    <!-- ===================================================================== -->
+    <div id="screen-terminal" class="flex-1 flex flex-col justify-between min-h-0">
+      <div class="flex-1 flex flex-col min-h-0">
+        <!-- Top Console Bar -->
+        <header style="background-color: #080b10; border-bottom: 1px solid #161d2a;" class="h-11 px-4 lg:px-5 flex items-center justify-between text-xs font-mono shrink-0">
+          <!-- Left: `>_ console | ●` -->
+          <div class="flex items-center gap-2.5">
+            <span class="text-blue-400 font-semibold">&gt;_</span>
+            <span class="text-slate-100 font-semibold tracking-tight text-sm">console</span>
+            <span class="text-slate-700">|</span>
+            <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" title="SSH Tunnel Active"></span>
+            <span class="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-slate-400 bg-[#0d121c] border border-[#1a2436] px-2 py-0.5 rounded ml-1">
+              <span class="text-emerald-400">SSH-2.0</span>
+              <span class="text-slate-600">&bull;</span>
+              <span id="term-latency-pill">24ms</span>
+            </span>
+          </div>
+
+          <!-- Center: `root@139.180.185.2` -->
+          <button onclick="copyText('root@139.180.185.2', 'Copied host address')" class="hidden md:flex items-center gap-2 text-xs text-slate-200 hover:text-white px-2.5 py-1 rounded hover:bg-white/[0.03] border border-transparent hover:border-[#1c2638] transition">
+            <span id="term-connected-host">root@139.180.185.2</span>
+            <span class="text-[10px] text-slate-500 px-1.5 py-0.2 rounded bg-white/[0.03]">vultr</span>
+          </button>
+
+          <!-- Right: Console Navigation -->
+          <div class="flex items-center gap-2">
+            <button onclick="switchScreen('terminal')" class="px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5">
+              <span>&gt;_</span>
+              <span id="nav-terminals-count">Terminals 1</span>
+            </button>
+
+            <button onclick="switchScreen('dashboard')" class="px-2.5 py-1 rounded text-xs text-slate-300 hover:text-white hover:bg-[#111723] border border-transparent hover:border-[#1e293d] transition flex items-center gap-1.5">
+              <i data-lucide="box" class="w-3.5 h-3.5 text-slate-400"></i>
+              <span>Docker 1</span>
+            </button>
+
+            <button onclick="showToast('Theme: Obsidian Console Dark')" class="px-2.5 py-1 rounded text-xs term-btn hidden sm:flex items-center gap-1.5">
+              <span>Appearance</span>
+            </button>
+
+            <button onclick="switchScreen('login'); showToast('Disconnected SSH session')" class="px-2.5 py-1 rounded text-xs text-slate-300 hover:text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-1">
+              <span>&times;</span>
+              <span class="hidden sm:inline">Disconnect</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- MAIN WORKBENCH GRID: Left Interactive Terminal + Right Host Command Deck -->
+        <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 min-h-0">
+
+          <!-- LEFTPANE: INTERACTIVE MULTIPLEXED TERMINAL (8 Cols) -->
+          <section
+            style="background-color: #05070b; border: 1px solid #182132;"
+            class="lg:col-span-8 rounded-md flex flex-col min-h-[540px] lg:min-h-0 overflow-hidden shadow-2xl"
+          >
+            <!-- Terminal Multiplexer Tab & Split Bar -->
+            <div style="background-color: #0a0e16; border-bottom: 1px solid #161f30;" class="px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-1.5 overflow-x-auto" id="term-tabs-bar">
+                <!-- Populated by renderTerminalTabs() -->
+              </div>
+
+              <!-- Layout Split & Telemetry Controls -->
+              <div class="flex items-center gap-1 shrink-0">
+                <span class="hidden xl:inline text-[10px] text-slate-500 mr-1.5">bash 5.2 &bull; utf-8</span>
+                <button
+                  onclick="setTerminalSplit('single')"
+                  id="split-btn-single"
+                  class="p-1.5 rounded term-active-blue"
+                  title="Single Pane"
+                >
+                  <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                </button>
+                <button
+                  onclick="setTerminalSplit('vertical')"
+                  id="split-btn-vertical"
+                  class="p-1.5 rounded text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
+                  title="Split Vertically"
+                >
+                  <i data-lucide="columns-2" class="w-3.5 h-3.5"></i>
+                </button>
+                <button
+                  onclick="setTerminalSplit('horizontal')"
+                  id="split-btn-horizontal"
+                  class="p-1.5 rounded text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
+                  title="Split Horizontally"
+                >
+                  <i data-lucide="rows-2" class="w-3.5 h-3.5"></i>
+                </button>
+                <span class="text-slate-800 mx-0.5">|</span>
+                <button
+                  onclick="clearTerminalOutput()"
+                  class="px-2 py-1 rounded text-[11px] text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
+                  title="Clear screen (Ctrl+L)"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <!-- Sub-Header Breadcrumb / Session Context Bar -->
+            <div style="background-color: #070a10; border-bottom: 1px solid #121926;" class="px-3.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
+              <div class="flex items-center gap-2">
+                <span class="text-emerald-400 flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span>pts/0</span>
+                </span>
+                <span class="text-slate-700">&bull;</span>
+                <span class="text-slate-300">cwd: <span id="term-cwd-label" class="text-blue-400">~</span></span>
+                <span class="text-slate-700">&bull;</span>
+                <span>uid=0(root)</span>
+              </div>
+              <div class="flex items-center gap-2 text-[10px]">
+                <span class="text-slate-500">Try:</span>
+                <button onclick="runTerminalCommand('sysinfo')" class="text-blue-400 hover:underline">sysinfo</button>
+                <span class="text-slate-700">&middot;</span>
+                <button onclick="runTerminalCommand('docker ps')" class="text-blue-400 hover:underline">docker ps</button>
+                <span class="text-slate-700">&middot;</span>
+                <button onclick="runTerminalCommand('ss -tulnp')" class="text-blue-400 hover:underline">ss -tulnp</button>
+                <span class="text-slate-700">&middot;</span>
+                <button onclick="runTerminalCommand('top')" class="text-blue-400 hover:underline">top</button>
+              </div>
+            </div>
+
+            <!-- Interactive Terminal Viewport (Supports Single or Split View) -->
+            <div id="term-panes-wrapper" class="flex-1 grid grid-cols-1 min-h-0 overflow-hidden">
+              <!-- Primary Terminal Viewport -->
+              <div
+                id="term-scroll-viewport"
+                onclick="document.getElementById('term-cmd-input').focus()"
+                class="p-4 overflow-y-auto font-mono text-xs leading-relaxed space-y-2.5 cursor-text select-text"
+              >
+                <div id="term-history-output" class="space-y-2.5">
+                  <!-- Populated by renderTerminalHistory() -->
+                </div>
+
+                <!-- Live Interactive Command Input Line -->
+                <form onsubmit="handleTerminalSubmit(event)" class="flex items-center gap-2 pt-1">
+                  <div class="flex items-center shrink-0 select-none">
+                    <span class="text-emerald-400 font-semibold">root@vultr</span><span class="text-slate-400">:</span><span id="term-prompt-dir" class="text-blue-400 font-semibold">~</span><span class="text-slate-300">#</span>
+                  </div>
+                  <input
+                    id="term-cmd-input"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Type a command (help, sysinfo, docker ps, df -h, free -m, clear)..."
+                    class="flex-1 bg-transparent border-none outline-none text-slate-100 font-mono text-xs placeholder:text-slate-600 caret-blue-400"
+                  />
+                </form>
+              </div>
+
+              <!-- Optional Secondary Split Pane (Hidden unless split mode active) -->
+              <div
+                id="term-secondary-pane"
+                style="background-color: #040609; border-color: #161f30;"
+                class="hidden p-3.5 overflow-y-auto font-mono text-[11px] leading-relaxed flex-col justify-between"
+              >
+                <div>
+                  <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#141c2b] text-[10px] text-slate-400">
+                    <span class="flex items-center gap-1.5">
+                      <span class="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                      <span>pts/1 &bull; live journalctl -f -u docker</span>
+                    </span>
+                    <button onclick="setTerminalSplit('single')" class="text-slate-500 hover:text-slate-200">&times; Close split</button>
+                  </div>
+                  <div class="space-y-1 text-slate-400">
+                    <div><span class="text-slate-500">Oct 26 22:06:12</span> vultr dockerd[812]: <span class="text-slate-300">time="2026-10-26T22:06:12Z" level=info msg="ignoring event" container=7038eb8cfaa3</span></div>
+                    <div><span class="text-slate-500">Oct 26 22:07:01</span> vultr sshd[19402]: <span class="text-emerald-400">Accepted password for root from 103.21.58.14 port 54912 ssh2</span></div>
+                    <div><span class="text-slate-500">Oct 26 22:07:45</span> vultr kernel: <span class="text-sky-400">TCP: request_sock_TCP: Possible SYN flooding on port 443.</span></div>
+                    <div><span class="text-slate-500">Oct 26 22:08:09</span> vultr systemd[1]: <span class="text-slate-300">Started Session 412 of user root.</span></div>
+                  </div>
+                </div>
+                <div class="pt-2 border-t border-[#141c2b] flex items-center justify-between text-[10px] text-slate-500">
+                  <span>watching /var/log/syslog</span>
+                  <span class="text-emerald-400">● streaming</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Quick-Exec Command Bar (1-Click Operator Macros) -->
+            <div style="background-color: #080c14; border-top: 1px solid #161f30;" class="px-3 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0 overflow-x-auto">
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="text-[10px] uppercase tracking-wider text-slate-500 mr-1 flex items-center gap-1">
+                  <i data-lucide="zap" class="w-3 h-3 text-blue-400"></i>
+                  <span>Quick Exec:</span>
+                </span>
+                <button onclick="runTerminalCommand('htop')" class="px-2 py-0.5 rounded term-btn text-[11px] hover:border-blue-500/40">
+                  <span class="text-blue-400">$</span> top-procs
+                </button>
+                <button onclick="runTerminalCommand('df -h')" class="px-2 py-0.5 rounded term-btn text-[11px] hover:border-blue-500/40">
+                  <span class="text-blue-400">$</span> df -h
+                </button>
+                <button onclick="runTerminalCommand('free -m')" class="px-2 py-0.5 rounded term-btn text-[11px] hover:border-blue-500/40">
+                  <span class="text-blue-400">$</span> free -m
+                </button>
+                <button onclick="runTerminalCommand('ss -tulnp')" class="px-2 py-0.5 rounded term-btn text-[11px] hover:border-blue-500/40">
+                  <span class="text-blue-400">$</span> open-ports
+                </button>
+                <button onclick="runTerminalCommand('docker stats --no-stream')" class="px-2 py-0.5 rounded term-btn text-[11px] hover:border-blue-500/40">
+                  <span class="text-blue-400">$</span> docker stats
+                </button>
+              </div>
+
+              <span class="text-[10px] text-slate-500 hidden sm:inline shrink-0">Click any snippet to execute in shell</span>
+            </div>
+          </section>
+
+          <!-- RIGHT PANE: EYE-CATCHING HOST TELEMETRY & NETWORK / PROCESS RADAR (4 Cols) -->
+          <!-- (Replaces the old bottom-right "Containers" box with Live Network I/O, Listening Ports & Process Radar) -->
+          <aside class="lg:col-span-4 flex flex-col gap-3 min-h-0">
+
+            <!-- CARD 1: HOST TELEMETRY MATRIX (CPU, MEMORY, DISK + KERNEL BADGE) -->
+            <div style="background-color: #0a0e17; border: 1px solid #182234;" class="rounded-md p-3.5 space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+                    <span class="text-[11px] uppercase tracking-wider font-semibold text-slate-200">Host Telemetry</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">up 42d 7h &bull; vultr-tokyo-1 &bull; Linux 6.8</div>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                  Healthy
+                </span>
+              </div>
+
+              <!-- CPU & MEMORY 2-Col Telemetry Cards -->
+              <div class="grid grid-cols-2 gap-2.5">
+                <!-- CPU Card -->
+                <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-3 flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                      <span>CPU &bull; 1 CORE</span>
+                      <i data-lucide="cpu" class="w-3.5 h-3.5 text-blue-400"></i>
+                    </div>
+                    <div id="telemetry-cpu-val" class="text-xl font-semibold text-slate-100 mt-1">3.1%</div>
+                  </div>
+
+                  <!-- Live SVG CPU Sparkline -->
+                  <div class="my-2.5 h-8 w-full flex items-end">
+                    <svg class="w-full h-full overflow-visible" viewBox="0 0 120 32" preserveAspectRatio="none">
+                      <defs>
+                        <linearGradient id="cpuGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
+                          <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.0"/>
+                        </linearGradient>
+                      </defs>
+                      <path id="cpu-spark-area" d="M0,26 L12,25 L24,20 L36,26 L48,22 L60,26 L72,18 L84,26 L96,21 L108,26 L120,23 L120,32 L0,32 Z" fill="url(#cpuGrad)" />
+                      <polyline id="cpu-spark-line" fill="none" stroke="#3b82f6" stroke-width="1.6" points="0,26 12,25 24,20 36,26 48,22 60,26 72,18 84,26 96,21 108,26 120,23" />
+                    </svg>
+                  </div>
+
+                  <div class="pt-2 border-t border-[#131b29] grid grid-cols-3 gap-1 text-[10px]">
+                    <div>
+                      <div class="text-slate-500">1M</div>
+                      <div class="text-slate-200 font-medium mt-0.5">2.58</div>
+                    </div>
+                    <div>
+                      <div class="text-slate-500">5M</div>
+                      <div class="text-slate-300 font-medium mt-0.5">2.10</div>
+                    </div>
+                    <div>
+                      <div class="text-slate-500">15M</div>
+                      <div class="text-slate-400 font-medium mt-0.5">1.08</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- MEMORY Card -->
+                <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-3 flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                      <span>MEMORY</span>
+                      <i data-lucide="memory-stick" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    </div>
+                    <div id="telemetry-mem-val" class="text-xl font-semibold text-slate-100 mt-1">68.7%</div>
+                  </div>
+
+                  <!-- Segmented Memory Bar (Used + Cache) -->
+                  <div class="my-2.5 space-y-1.5">
+                    <div class="h-2 w-full bg-[#111827] rounded-sm overflow-hidden flex">
+                      <div class="h-full bg-blue-500" style="width: 56%" title="Used RSS: 535 MiB"></div>
+                      <div class="h-full bg-sky-400/50" style="width: 13%" title="Buffers/Cache: 122 MiB"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[10px] text-slate-400">
+                      <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>RSS</span>
+                      <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400/60"></span>Cache</span>
+                      <span class="text-emerald-400">Swap 0%</span>
+                    </div>
+                  </div>
+
+                  <div class="pt-2 border-t border-[#131b29] text-[10px] space-y-0.5">
+                    <div class="text-slate-200 font-medium">657.0 MiB used</div>
+                    <div class="text-slate-500">of 955.7 MiB &bull; 298 MiB free</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- DISK & INODES Telemetry Strip -->
+              <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-3">
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400">DISK <span class="text-blue-400">/dev/vda1</span></span>
+                    <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.04] text-slate-400">ext4</span>
+                  </div>
+                  <span class="text-sm font-semibold text-slate-100">64.1%</span>
+                </div>
+                <div class="mt-2 h-1.5 w-full bg-[#121928] rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-blue-500 to-sky-400" style="width: 64.1%"></div>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>14.7 GB used &bull; 7.2 GB free of 22.9 GB</span>
+                  <span class="text-slate-500">inodes: 18%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- CARD 2: REPLACEMENT FOR "CONTAINERS" — LIVE NETWORK, PROCESSES & PORTS RADAR -->
+            <div style="background-color: #0a0e17; border: 1px solid #182234;" class="rounded-md p-3.5 flex-1 flex flex-col justify-between min-h-0">
+              <div>
+                <!-- Header + Interactive Mode Switcher (`Network & Ports` | `Top Processes` | `SSH Keys`) -->
+                <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-[#151e2e]">
+                  <div class="flex items-center gap-1">
+                    <button
+                      onclick="switchRadarTab('net')"
+                      id="radar-tab-net"
+                      class="px-2 py-1 rounded text-[11px] term-active-blue flex items-center gap-1.5"
+                    >
+                      <i data-lucide="activity" class="w-3 h-3"></i>
+                      <span>Net &amp; Ports</span>
+                    </button>
+                    <button
+                      onclick="switchRadarTab('procs')"
+                      id="radar-tab-procs"
+                      class="px-2 py-1 rounded text-[11px] text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition"
+                    >
+                      <i data-lucide="layers" class="w-3 h-3"></i>
+                      <span>Processes</span>
+                    </button>
+                    <button
+                      onclick="switchRadarTab('sec')"
+                      id="radar-tab-sec"
+                      class="px-2 py-1 rounded text-[11px] text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition"
+                    >
+                      <i data-lucide="shield" class="w-3 h-3"></i>
+                      <span>Security</span>
+                    </button>
+                  </div>
+
+                  <span class="text-[10px] text-emerald-400 flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot"></span>
+                    <span>eth0</span>
+                  </span>
+                </div>
+
+                <!-- SUB-VIEW A: LIVE NETWORK THROUGHPUT + LISTENING PORTS -->
+                <div id="radar-view-net" class="mt-3 space-y-3">
+                  <!-- RX / TX Throughput Cards -->
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-2.5">
+                      <div class="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>INGRESS (RX)</span>
+                        <span class="text-emerald-400">&darr;</span>
+                      </div>
+                      <div id="net-rx-rate" class="text-sm font-semibold text-emerald-400 mt-1">1.42 MB/s</div>
+                      <div class="text-[10px] text-slate-500 mt-0.5">Total: 48.2 GB</div>
+                    </div>
+
+                    <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-2.5">
+                      <div class="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>EGRESS (TX)</span>
+                        <span class="text-blue-400">&uarr;</span>
+                      </div>
+                      <div id="net-tx-rate" class="text-sm font-semibold text-blue-400 mt-1">640 KB/s</div>
+                      <div class="text-[10px] text-slate-500 mt-0.5">Total: 112.9 GB</div>
+                    </div>
+                  </div>
+
+                  <!-- Active Listening Sockets Table (`ss -tulnp`) -->
+                  <div>
+                    <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">
+                      <span>Listening Sockets (4)</span>
+                      <button onclick="runTerminalCommand('ss -tulnp')" class="text-blue-400 hover:underline lowercase font-mono">inspect in shell &rarr;</button>
+                    </div>
+                    <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded divide-y divide-[#121a28] text-[11px]">
+                      <div class="px-2.5 py-1.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                          <span class="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 text-[10px]">:22</span>
+                          <span class="text-slate-200">sshd</span>
+                        </div>
+                        <span class="text-slate-500 text-[10px]">0.0.0.0 &bull; TCP</span>
+                      </div>
+                      <div class="px-2.5 py-1.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                          <span class="px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25 text-[10px]">:443</span>
+                          <span class="text-slate-200">ghosttube</span>
+                        </div>
+                        <span class="text-slate-500 text-[10px]">*:443 &bull; TLS/TCP</span>
+                      </div>
+                      <div class="px-2.5 py-1.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                          <span class="px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25 text-[10px]">:8080</span>
+                          <span class="text-slate-200">docker-proxy</span>
+                        </div>
+                        <span class="text-slate-500 text-[10px]">127.0.0.1 &bull; TCP</span>
+                      </div>
+                      <div class="px-2.5 py-1.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                          <span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 text-[10px]">:53</span>
+                          <span class="text-slate-300">systemd-resolve</span>
+                        </div>
+                        <span class="text-slate-500 text-[10px]">127.0.0.53 &bull; UDP</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SUB-VIEW B: TOP PROCESSES (`btop` / `htop` mini table) -->
+                <div id="radar-view-procs" class="hidden mt-3 space-y-2">
+                  <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                    <span>PID / Command</span>
+                    <span>CPU / MEM</span>
+                  </div>
+                  <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded divide-y divide-[#121a28] text-[11px]">
+                    <div class="px-2.5 py-2 flex items-center justify-between">
+                      <div>
+                        <div class="text-slate-200 font-medium">ghosttube-worker</div>
+                        <div class="text-[10px] text-slate-500">pid 18492 &bull; root</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-emerald-400">1.8% CPU</div>
+                        <div class="text-[10px] text-slate-400">67.3 MiB</div>
+                      </div>
+                    </div>
+                    <div class="px-2.5 py-2 flex items-center justify-between">
+                      <div>
+                        <div class="text-slate-200 font-medium">dockerd --containerd</div>
+                        <div class="text-[10px] text-slate-500">pid 812 &bull; root</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-blue-400">0.7% CPU</div>
+                        <div class="text-[10px] text-slate-400">118.4 MiB</div>
+                      </div>
+                    </div>
+                    <div class="px-2.5 py-2 flex items-center justify-between">
+                      <div>
+                        <div class="text-slate-200 font-medium">containerd-shim-runc</div>
+                        <div class="text-[10px] text-slate-500">pid 18460 &bull; root</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-slate-300">0.3% CPU</div>
+                        <div class="text-[10px] text-slate-400">14.2 MiB</div>
+                      </div>
+                    </div>
+                    <div class="px-2.5 py-2 flex items-center justify-between">
+                      <div>
+                        <div class="text-slate-200 font-medium">sshd: root@pts/0</div>
+                        <div class="text-[10px] text-slate-500">pid 19402 &bull; session</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-slate-400">0.1% CPU</div>
+                        <div class="text-[10px] text-slate-400">9.8 MiB</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SUB-VIEW C: SSH SECURITY & AUDIT -->
+                <div id="radar-view-sec" class="hidden mt-3 space-y-2.5 text-[11px]">
+                  <div style="background-color: #070a10; border: 1px solid #151e2e;" class="rounded p-2.5 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-slate-400">Cipher Suite</span>
+                      <span class="text-emerald-400">chacha20-poly1305</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-slate-400">Host Key Fingerprint</span>
+                      <span class="text-slate-300">SHA256:9fK8...21bE</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-slate-400">UFW Firewall</span>
+                      <span class="text-emerald-400">Active (3 rules)</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-slate-400">Fail2Ban sshd jail</span>
+                      <span class="text-amber-400">14 banned IPs</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Footer Quick Action inside Telemetry Deck -->
+              <div class="pt-3 mt-3 border-t border-[#151e2e] flex items-center justify-between text-[11px]">
+                <span class="text-slate-500">Sampler: <span class="text-slate-300">1000ms</span></span>
+                <button
+                  onclick="runTerminalCommand('sysinfo')"
+                  class="px-2.5 py-1 rounded term-btn text-[11px] flex items-center gap-1.5"
+                >
+                  <i data-lucide="terminal" class="w-3 h-3 text-blue-400"></i>
+                  <span>Dump report to terminal</span>
+                </button>
+              </div>
+            </div>
+
+          </aside>
+        </div>
+      </div>
+
+      <!-- BOTTOM TERMINAL STATUS BAR -->
+      <footer style="background-color: #080b10; border-top: 1px solid #161d2a;" class="h-7 px-4 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none shrink-0">
+        <div class="flex items-center gap-2.5 overflow-x-auto whitespace-nowrap">
+          <span class="flex items-center gap-1.5 text-slate-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="term-footer-host">root@139.180.185.2</span>
+          </span>
+          <span class="text-slate-700">|</span>
+          <span>up 42d 7h</span>
+          <span class="text-slate-700">|</span>
+          <span>1m: 2.58</span>
+          <span class="text-slate-700">|</span>
+          <span>rx: 1.4MB/s &bull; tx: 640KB/s</span>
+        </div>
+        <div class="flex items-center gap-2.5 shrink-0">
+          <span class="text-blue-400">[ssh active]</span>
+          <span id="term-status-clock" class="text-slate-400">22:08:09</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SCREEN 3: MAIN CONTAINERS DASHBOARD + LOGS MODAL                      -->
+    <!-- ===================================================================== -->
+    <div id="screen-workspace" class="hidden flex-1 flex flex-col justify-between">
+      <div>
+        <!-- 1B. Top Console Bar -->
+        <header style="background-color: #080b10; border-bottom: 1px solid #161d2a;" class="h-11 px-4 lg:px-6 flex items-center justify-between text-xs font-mono">
+          <!-- Left: `>_ console | ●` -->
+          <div class="flex items-center gap-2.5">
+            <span class="text-slate-400">&gt;_</span>
+            <span class="text-slate-100 font-semibold tracking-tight text-sm">console</span>
+            <span class="text-slate-700">|</span>
+            <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" title="SSH Tunnel Active"></span>
+          </div>
+
+          <!-- Center: `root@139.180.185.2` -->
+          <button onclick="copyText('root@139.180.185.2', 'Copied host')" class="hidden md:flex items-center gap-1.5 text-xs text-slate-200 hover:text-white px-2 py-1 rounded hover:bg-white/[0.03] transition">
+            <span id="connected-host-banner">root@139.180.185.2</span>
+          </button>
+
+          <!-- Right: Console Navigation -->
+          <div class="flex items-center gap-2">
+            <button onclick="switchScreen('terminal')" class="px-2.5 py-1 rounded text-xs text-slate-300 hover:text-white hover:bg-[#111723] transition flex items-center gap-1.5">
+              <span class="text-slate-400">&gt;_</span>
+              <span>Terminals 1</span>
+            </button>
+
+            <button class="px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5">
+              <i data-lucide="box" class="w-3.5 h-3.5"></i>
+              <span id="nav-docker-label">Docker 1</span>
+            </button>
+
+            <button onclick="toggleDemoContainers()" id="demo-toggle-btn" class="px-2.5 py-1 rounded text-xs term-btn hidden lg:inline-block">
+              + Simulate 4 Containers
+            </button>
+
+            <button onclick="switchScreen('login'); showToast('Disconnected SSH session')" class="px-2.5 py-1 rounded text-xs text-slate-300 hover:text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-1">
+              <span>&times;</span>
+              <span class="hidden sm:inline">Disconnect</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- MAIN DASHBOARD VIEW -->
+        <main class="max-w-[1440px] w-full mx-auto px-4 lg:px-6 py-5 space-y-4">
+
+          <!-- Page Header -->
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <div style="background-color: #0d1320; border: 1px solid #1d283e;" class="w-10 h-10 rounded-md flex items-center justify-center shrink-0">
+                <i data-lucide="box" class="w-5 h-5 text-blue-400"></i>
+              </div>
+              <div>
+                <h1 class="text-lg font-sans font-semibold text-slate-100 tracking-tight leading-tight">Containers</h1>
+                <p class="text-xs font-sans text-slate-400 mt-0.5">Monitor resources, explore logs and inspect configuration.</p>
+              </div>
+            </div>
+
+            <button onclick="refreshDashboard()" class="px-3 py-1.5 rounded-md text-xs font-mono term-btn flex items-center gap-1.5">
+              <i data-lucide="rotate-cw" id="dash-refresh-icon" class="w-3.5 h-3.5 transition-transform duration-300"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          <!-- 6 KPI Summary Cards -->
+          <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">TOTAL</div>
+              <div id="kpi-total" class="text-xl font-medium text-blue-400 mt-1.5">1</div>
+            </div>
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">RUNNING</div>
+              <div id="kpi-running" class="text-xl font-medium text-emerald-400 mt-1.5">1</div>
+            </div>
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">EXITED</div>
+              <div id="kpi-exited" class="text-xl font-medium text-slate-400 mt-1.5">0</div>
+            </div>
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">CPU TOTAL</div>
+              <div id="kpi-cpu" class="text-xl font-medium text-blue-400 mt-1.5">0.0%</div>
+            </div>
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">IMAGES</div>
+              <div id="kpi-images" class="text-xl font-medium text-blue-400 mt-1.5">1</div>
+            </div>
+            <div class="term-card rounded-md px-3.5 py-3">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">PORTS</div>
+              <div id="kpi-ports" class="text-xl font-medium text-blue-400 mt-1.5">0</div>
+            </div>
+          </section>
+
+          <!-- Console Filter & Search Bar -->
+          <section class="term-panel rounded-md p-2 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 text-xs">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <div class="relative w-full sm:w-72">
+                <input
+                  id="dash-search"
+                  type="text"
+                  oninput="renderContainers()"
+                  placeholder="Search name, image, ID or port..."
+                  class="term-input w-full px-3 py-1.5 rounded text-xs font-mono placeholder:text-slate-500"
+                />
+              </div>
+
+              <div class="flex items-center gap-1">
+                <button onclick="setDashFilter('all')" id="dash-filter-all" class="px-2.5 py-1 rounded text-xs term-active-blue">All</button>
+                <button onclick="setDashFilter('running')" id="dash-filter-running" class="px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent">Running</button>
+                <button onclick="setDashFilter('exited')" id="dash-filter-exited" class="px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent">Exited</button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between sm:justify-end gap-2">
+              <div class="relative">
+                <select
+                  id="dash-sort"
+                  onchange="renderContainers()"
+                  class="term-btn appearance-none rounded pl-2.5 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none"
+                >
+                  <option value="status">Sort: status</option>
+                  <option value="name">Sort: name</option>
+                  <option value="cpu">Sort: cpu</option>
+                  <option value="memory">Sort: memory</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+
+              <div class="flex items-center gap-1">
+                <button onclick="setDashView('grid')" id="dash-view-grid" class="px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5">
+                  <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                  <span>Grid</span>
+                </button>
+                <button onclick="setDashView('list')" id="dash-view-list" class="px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5">
+                  <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                  <span>List</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Container Count + Cards Grid -->
+          <section class="space-y-2">
+            <div id="dash-count-label" class="text-[11px] text-slate-400 font-mono">1 container</div>
+            <div id="containers-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              <!-- Populated by JS -->
+            </div>
+          </section>
+
+        </main>
+      </div>
+
+      <!-- BOTTOM TERMINAL STATUS BAR -->
+      <footer style="background-color: #080b10; border-top: 1px solid #161d2a;" class="h-7 px-4 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none shrink-0">
+        <div class="flex items-center gap-2.5 overflow-x-auto whitespace-nowrap">
+          <span class="flex items-center gap-1.5 text-slate-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="footer-host-label">root@139.180.185.2</span>
+          </span>
+          <span class="text-slate-700">|</span>
+          <span>up 41d 23h</span>
+          <span class="text-slate-700">|</span>
+          <span>1m: 0.00</span>
+          <span class="text-slate-700">|</span>
+          <span id="footer-docker-summary">docker: 1 container</span>
+        </div>
+        <div class="flex items-center gap-2.5 shrink-0">
+          <span class="text-blue-400">[ssh active]</span>
+          <span id="status-clock" class="text-slate-400">14:52:15</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- REHAULED CONSOLE LOGS & INSPECT MODAL (`>_ ghosttube`)                -->
+    <!-- ===================================================================== -->
+    <div id="modal-backdrop" onclick="closeModal()" class="hidden fixed inset-0 bg-black/75 backdrop-blur-[2px] z-40 items-center justify-center p-2 sm:p-4">
+      <div
+        onclick="event.stopPropagation()"
+        style="background-color: #0b0f17; border: 1px solid #1e2738; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);"
+        class="rounded-md max-w-[1140px] w-full h-[88vh] max-h-[790px] flex flex-col overflow-hidden font-mono"
+      >
+        <!-- ROW 1: CONSOLIDATED CONSOLE HEADER -->
+        <div style="background-color: #0d121c; border-bottom: 1px solid #1a2232;" class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2 text-sm font-semibold text-slate-100">
+              <span class="text-slate-400">&gt;_</span>
+              <span id="modal-container-name">ghosttube</span>
+            </div>
+
+            <span class="text-slate-700">|</span>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                onclick="switchModalTab('logs')"
+                id="modal-tab-logs"
+                class="px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5"
+              >
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span>Logs</span>
+              </button>
+              <button
+                onclick="switchModalTab('inspect')"
+                id="modal-tab-inspect"
+                class="px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition"
+              >
+                <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
+                <span>Inspect</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3 text-xs">
+            <button
+              onclick="copyText('korebhaumik/ghosttube:2026-10-11-19-31-27c8bb57', 'Copied image tag')"
+              class="hidden md:flex items-center gap-1.5 text-slate-400 hover:text-slate-200 transition"
+              title="Click to copy image tag"
+            >
+              <span class="text-slate-300">korebhaumik/ghosttube</span><span class="text-slate-500">:2026-10-11-19-31-27c8bb57</span>
+            </button>
+
+            <span class="flex items-center gap-1.5 text-slate-300">
+              <span>running</span>
+              <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span>
+            </span>
+
+            <button
+              onclick="closeModal()"
+              class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded hover:bg-white/5 transition text-sm leading-none"
+              title="Close (Esc)"
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB VIEW 1: LOGS -->
+        <div id="modal-view-logs" class="flex-1 flex flex-col min-h-0">
+          <div style="background-color: #080b11; border-bottom: 1px solid #171f2e;" class="px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+            <div class="flex items-center gap-2">
+              <span class="text-blue-400">&gt;_</span>
+              <span class="text-slate-200">docker logs</span>
+              <span id="cli-tail-arg" class="text-slate-400">--tail 500</span>
+              <span class="text-slate-400">7038eb8cfaa3</span>
+              <button
+                onclick="copyText('docker logs --tail 500 7038eb8cfaa3', 'Copied CLI command')"
+                class="text-slate-500 hover:text-slate-300 ml-1 px-1 py-0.5 rounded hover:bg-white/5 transition flex items-center gap-1"
+                title="Copy Docker CLI command"
+              >
+                <i data-lucide="copy" class="w-3 h-3"></i>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 text-slate-400">
+              <span id="stream-count-status" class="text-slate-300">500 / 500 lines</span>
+              <span class="text-slate-600">&bull;</span>
+              <span>newest first</span>
+              <span class="text-slate-600">&bull;</span>
+              <span id="stream-live-status" class="text-emerald-400">live &bull; 3s poll</span>
+            </div>
+          </div>
+
+          <div style="background-color: #0b0f17; border-bottom: 1px solid #182030;" class="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+              <div class="relative w-full sm:w-64">
+                <input
+                  id="log-search"
+                  type="text"
+                  oninput="renderLogLines()"
+                  placeholder="Search logs..."
+                  class="term-input w-full pl-3 pr-7 py-1 rounded text-xs font-mono placeholder:text-slate-500"
+                />
+                <span class="text-[10px] text-slate-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">/</span>
+              </div>
+
+              <div class="relative">
+                <select
+                  onchange="updateTailDepth(this.value)"
+                  class="term-btn appearance-none rounded pl-2.5 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none"
+                >
+                  <option value="500">500 lines</option>
+                  <option value="1000">1000 lines</option>
+                  <option value="2500">2500 lines</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+
+              <div class="relative">
+                <select
+                  onchange="showToast('Filter time window: ' + this.value)"
+                  class="term-btn appearance-none rounded pl-2.5 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none"
+                >
+                  <option value="All time">All time</option>
+                  <option value="Last 15m">Last 15m</option>
+                  <option value="Last 1h">Last 1h</option>
+                  <option value="Last 24h">Last 24h</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+
+              <button
+                onclick="toggleSyntaxTint()"
+                id="view-options-btn"
+                class="px-2.5 py-1 rounded text-xs text-slate-300 hover:text-white hover:bg-[#141c2b] border border-transparent hover:border-[#243048] transition flex items-center gap-1.5"
+              >
+                <i data-lucide="settings-2" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span id="view-options-label">View options</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                onclick="toggleLivePolling()"
+                id="btn-live-poll"
+                class="px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5"
+              >
+                <span id="live-pause-icon" class="text-[10px] tracking-tighter text-slate-300">||</span>
+                <span id="live-pause-label">Live</span>
+              </button>
+
+              <button onclick="fetchLatestLog()" class="p-1.5 rounded term-btn" title="Refresh now">
+                <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              </button>
+
+              <button onclick="copyAllVisibleLogs()" class="px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5">
+                <i data-lucide="copy" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span>Copy</span>
+              </button>
+
+              <button onclick="showToast('Downloaded ghosttube-logs.jsonl')" class="p-1.5 rounded term-btn">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <div style="background-color: #090d14; border-bottom: 1px solid #182030;" class="px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+            <div class="flex flex-wrap items-center gap-4">
+              <button onclick="setSeverityFilter('all')" id="sev-all" class="py-1 text-slate-100 border-b-2 border-slate-200 font-medium transition flex items-center gap-1.5">
+                <span id="sev-all-count">500</span>
+                <span>lines</span>
+              </button>
+              <button onclick="setSeverityFilter('error')" id="sev-error" class="py-1 text-rose-400/90 hover:text-rose-300 border-b-2 border-transparent transition flex items-center gap-1.5">
+                <span>Errors</span>
+                <span id="sev-error-count">0</span>
+              </button>
+              <button onclick="setSeverityFilter('warn')" id="sev-warn" class="py-1 text-amber-400/90 hover:text-amber-300 border-b-2 border-transparent transition flex items-center gap-1.5">
+                <span>Warnings</span>
+                <span id="sev-warn-count">0</span>
+              </button>
+              <button onclick="setSeverityFilter('info')" id="sev-info" class="py-1 text-sky-400/90 hover:text-sky-300 border-b-2 border-transparent transition flex items-center gap-1.5">
+                <span>Info</span>
+                <span id="sev-info-count">0</span>
+              </button>
+              <button onclick="setSeverityFilter('debug')" id="sev-debug" class="py-1 text-purple-400/90 hover:text-purple-300 border-b-2 border-transparent transition flex items-center gap-1.5">
+                <span>Debug</span>
+                <span id="sev-debug-count">0</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button onclick="toggleFollowMode()" id="btn-follow" class="px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5">
+                <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>
+                <span>Follow</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="log-viewport" style="background-color: #05070b;" class="flex-1 overflow-y-auto py-1.5 font-mono text-xs leading-relaxed select-text">
+            <!-- Rendered by renderLogLines() -->
+          </div>
+        </div>
+
+        <!-- TAB VIEW 2: INSPECT -->
+        <div id="modal-view-inspect" style="background-color: #05070b;" class="hidden flex-1 flex flex-col min-h-0">
+          <div style="background-color: #080b11; border-bottom: 1px solid #171f2e;" class="px-4 py-1.5 flex items-center justify-between text-[11px] shrink-0">
+            <div class="flex items-center gap-2">
+              <span class="text-blue-400">&gt;_</span>
+              <span class="text-slate-200">docker inspect 7038eb8cfaa3</span>
+            </div>
+            <button
+              onclick="copyText(document.getElementById('inspect-pre').innerText, 'Copied inspect JSON')"
+              class="px-2 py-0.5 rounded term-btn text-[11px] flex items-center gap-1.5"
+            >
+              <i data-lucide="copy" class="w-3 h-3"></i>
+              <span>Copy JSON</span>
+            </button>
+          </div>
+          <pre id="inspect-pre" class="flex-1 overflow-y-auto p-4 text-xs font-mono leading-relaxed text-slate-300">{
+  "Id": "7038eb8cfaa39c02f18a9b71c689d01f2b3a91e8401",
+  "Created": "2026-10-14T14:20:09.118492012Z",
+  "Path": "/app/ghosttube",
+  "State": {
+    "Status": <span class="text-emerald-400">"running"</span>,
+    "Running": <span class="text-amber-300">true</span>,
+    "Pid": <span class="text-amber-300">18492</span>
+  },
+  "Config": {
+    "Image": <span class="text-emerald-400">"korebhaumik/ghosttube:2026-10-11-19-31-27c8bb57"</span>
+  }
+}</pre>
+        </div>
+
+        <!-- ROW 6: MODAL FOOTER -->
+        <div style="background-color: #0b0f17; border-top: 1px solid #1a2232;" class="px-4 py-2.5 flex items-center justify-between gap-4 text-xs shrink-0">
+          <span class="text-slate-500 text-[11px]">Esc to close</span>
+          <div class="flex items-center gap-2">
+            <button onclick="closeModal()" class="px-3 py-1.5 rounded text-xs term-btn flex items-center gap-1.5">
+              <span>&times;</span>
+              <span>Done</span>
+            </button>
+            <button onclick="showToast('Spawning /bin/sh inside ghosttube (7038eb8cfaa3)...')" class="px-3 py-1.5 rounded text-xs term-btn flex items-center gap-1.5">
+              <span class="text-slate-400">&gt;_</span>
+              <span>Open shell</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 0. SAVED HOSTS & LOGIN SCREEN CONTROLLER
+    // =========================================================================
+    let savedHosts = [
+      {
+        id: 'vultr-vm',
+        label: 'vultr-vm',
+        host: '139.180.185.2',
+        port: '22',
+        user: 'root',
+        auth: 'password',
+        lastSeen: 'Active preset'
+      },
+      {
+        id: 'prod-worker',
+        label: 'prod-worker-01',
+        host: '10.24.0.142',
+        port: '2222',
+        user: 'ubuntu',
+        auth: 'key',
+        lastSeen: '2d ago'
+      },
+      {
+        id: 'edge-gateway',
+        label: 'edge-gateway',
+        host: '172.105.48.91',
+        port: '22',
+        user: 'admin',
+        auth: 'key',
+        lastSeen: '5d ago'
+      }
+    ];
+    let activeHostId = 'vultr-vm';
+    let currentAuthMode = 'password';
+
+    function renderSavedHosts() {
+      const container = document.getElementById('saved-hosts-list');
+      if (!container) return;
+
+      container.innerHTML = savedHosts.map(h => {
+        const isSelected = h.id === activeHostId;
+        const cardStyle = isSelected
+          ? 'background: rgba(37, 99, 235, 0.14); border: 1px solid rgba(59, 130, 246, 0.55);'
+          : 'background: #0c111b; border: 1px solid #182234;';
+        const dotHtml = isSelected
+          ? '<span class="w-2 h-2 rounded-full bg-blue-400"></span>'
+          : '<span class="w-2 h-2 rounded-full bg-slate-700"></span>';
+
+        return (
+          '<button type="button" onclick="selectPresetHost(\'' + h.id + '\')" style="' + cardStyle + '" class="w-full text-left p-3 rounded-md transition hover:border-[#2c3d5e] group">' +
+            '<div class="flex items-center justify-between">' +
+              '<div class="flex items-center gap-2">' +
+                dotHtml +
+                '<span class="font-sans font-medium text-xs text-slate-100">' + h.label + '</span>' +
+              '</div>' +
+              '<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-400">:' + h.port + '</span>' +
+            '</div>' +
+            '<div class="mt-1.5 pl-4 flex items-center justify-between text-[11px] font-mono text-slate-400">' +
+              '<span class="truncate">' + h.user + '@' + h.host + '</span>' +
+              '<span class="text-[10px] text-slate-500">' + h.lastSeen + '</span>' +
+            '</div>' +
+          '</button>'
+        );
+      }).join('');
+    }
+
+    function selectPresetHost(id) {
+      if (id === 'new') {
+        activeHostId = 'new';
+        document.getElementById('input-host').value = '';
+        document.getElementById('input-port').value = '22';
+        document.getElementById('input-user').value = 'root';
+        document.getElementById('input-label').value = '';
+        document.getElementById('input-password').value = '';
+        renderSavedHosts();
+        updateSshPreview();
+        document.getElementById('input-host').focus();
+        return;
+      }
+
+      const found = savedHosts.find(h => h.id === id);
+      if (!found) return;
+      activeHostId = found.id;
+      document.getElementById('input-host').value = found.host;
+      document.getElementById('input-port').value = found.port;
+      document.getElementById('input-user').value = found.user;
+      document.getElementById('input-label').value = found.label;
+      setAuthMode(found.auth);
+      renderSavedHosts();
+      updateSshPreview();
+    }
+
+    function removeActiveHost() {
+      if (savedHosts.length <= 1) {
+        showToast('Cannot remove the last preset in demo');
+        return;
+      }
+      savedHosts = savedHosts.filter(h => h.id !== activeHostId);
+      selectPresetHost(savedHosts[0].id);
+      showToast('Removed saved connection');
+    }
+
+    function updateSshPreview() {
+      const host = document.getElementById('input-host').value.trim() || 'hostname';
+      const port = document.getElementById('input-port').value.trim() || '22';
+      const user = document.getElementById('input-user').value.trim() || 'root';
+      const previewEl = document.getElementById('ssh-cli-preview');
+      previewEl.textContent = `ssh ${user}@${host} -p ${port}`;
+    }
+
+    function setAuthMode(mode) {
+      currentAuthMode = mode;
+      const tabPass = document.getElementById('auth-tab-password');
+      const tabKey = document.getElementById('auth-tab-key');
+      const panelPass = document.getElementById('auth-panel-password');
+      const panelKey = document.getElementById('auth-panel-key');
+
+      if (mode === 'password') {
+        tabPass.className = 'py-1.5 px-3 rounded term-active-blue flex items-center justify-center gap-2 font-mono transition';
+        tabKey.className = 'py-1.5 px-3 rounded text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-2 font-mono transition';
+        panelPass.classList.remove('hidden');
+        panelKey.classList.add('hidden');
+      } else {
+        tabKey.className = 'py-1.5 px-3 rounded term-active-blue flex items-center justify-center gap-2 font-mono transition';
+        tabPass.className = 'py-1.5 px-3 rounded text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-2 font-mono transition';
+        panelKey.classList.remove('hidden');
+        panelPass.classList.add('hidden');
+      }
+    }
+
+    function togglePasswordVisibility() {
+      const inp = document.getElementById('input-password');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        if (inp.value === '••••••••••••') inp.value = 'vultr-ssh-2026#prod';
+      } else {
+        inp.type = 'password';
+      }
+    }
+
+    function handleConnectSubmit(e) {
+      e.preventDefault();
+      const user = document.getElementById('input-user').value.trim() || 'root';
+      const host = document.getElementById('input-host').value.trim() || '139.180.185.2';
+      document.getElementById('connected-host-banner').textContent = `${user}@${host}`;
+      document.getElementById('footer-host-label').textContent = `${user}@${host}`;
+      document.getElementById('term-connected-host').textContent = `${user}@${host}`;
+      document.getElementById('term-footer-host').textContent = `${user}@${host}`;
+      switchScreen('terminal');
+      showToast(`SSH session established to ${user}@${host}`);
+    }
+
+    function switchScreen(screen) {
+      const loginEl = document.getElementById('screen-login');
+      const termEl = document.getElementById('screen-terminal');
+      const workEl = document.getElementById('screen-workspace');
+
+      const btnLogin = document.getElementById('preview-btn-login');
+      const btnTerm = document.getElementById('preview-btn-terminal');
+      const btnDash = document.getElementById('preview-btn-dashboard');
+      const btnLogs = document.getElementById('preview-btn-logs');
+
+      const inactiveClass = 'px-2.5 py-0.5 rounded text-[10px] font-mono term-btn flex items-center gap-1';
+      const activeClass = 'px-2.5 py-0.5 rounded text-[10px] font-mono term-active-blue flex items-center gap-1';
+
+      loginEl.classList.add('hidden');
+      termEl.classList.add('hidden');
+      workEl.classList.add('hidden');
+
+      btnLogin.className = inactiveClass;
+      btnTerm.className = inactiveClass;
+      btnDash.className = inactiveClass;
+      btnLogs.className = inactiveClass;
+
+      if (screen === 'login') {
+        loginEl.classList.remove('hidden');
+        closeModal();
+        btnLogin.className = activeClass;
+      } else if (screen === 'terminal') {
+        termEl.classList.remove('hidden');
+        closeModal();
+        btnTerm.className = activeClass;
+        renderTerminalTabs();
+        renderTerminalHistory();
+      } else if (screen === 'dashboard') {
+        workEl.classList.remove('hidden');
+        closeModal();
+        btnDash.className = activeClass;
+        renderContainers();
+      } else if (screen === 'logs') {
+        workEl.classList.remove('hidden');
+        renderContainers();
+        openModal('logs', 'ghosttube');
+        btnLogs.className = activeClass;
+      }
+
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    // =========================================================================
+    // 0B. INTERACTIVE SSH TERMINAL & HOST TELEMETRY CONTROLLER
+    // =========================================================================
+    let terminalTabs = [
+      { id: 1, title: 'terminal 1', cwd: '~' }
+    ];
+    let activeTermTabId = 1;
+    let termSplitMode = 'single';
+
+    let terminalHistory = [
+      {
+        type: 'banner',
+        html:
+          '<div style="background-color: #090d16; border: 1px solid #162032;" class="p-3 rounded text-[11px] text-slate-300 space-y-1.5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span class="text-blue-400 font-semibold">Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)</span>' +
+              '<span class="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.2 rounded">vultr-tokyo-1</span>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] text-slate-400">' +
+              '<div>Load: <span class="text-slate-200">2.58, 2.10, 1.08</span></div>' +
+              '<div>Memory: <span class="text-slate-200">68.7% (657M/955M)</span></div>' +
+              '<div>Disk /: <span class="text-slate-200">64.1% of 22.9GB</span></div>' +
+              '<div>IPv4: <span class="text-blue-400">139.180.185.2</span></div>' +
+            '</div>' +
+            '<div class="text-[10px] text-slate-500 pt-0.5">Last login: Mon Oct 26 22:06:04 2026 from 103.21.58.14 &bull; Type <span class="text-slate-300">help</span> or click a Quick Exec pill below.</div>' +
+          '</div>'
+      },
+      {
+        type: 'cmd',
+        cwd: '~',
+        cmd: 'uptime && uname -sr',
+        output:
+          '<div class="text-slate-300 pl-2 border-l-2 border-[#1b263b]">' +
+            '22:08:09 up 42 days,  7:14,  1 user,  load average: 2.58, 2.10, 1.08<br>' +
+            '<span class="text-slate-400">Linux 6.8.0-45-generic</span>' +
+          '</div>'
+      }
+    ];
+
+    function renderTerminalTabs() {
+      const bar = document.getElementById('term-tabs-bar');
+      if (!bar) return;
+
+      const tabsHtml = terminalTabs.map(t => {
+        const isActive = t.id === activeTermTabId;
+        const cls = isActive
+          ? 'px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-2 shrink-0'
+          : 'px-2.5 py-1 rounded text-xs term-btn flex items-center gap-2 shrink-0';
+        return (
+          '<div class="' + cls + '">' +
+            '<button type="button" onclick="selectTerminalTab(' + t.id + ')" class="flex items-center gap-1.5">' +
+              '<span>&gt;_</span>' +
+              '<span>' + t.title + '</span>' +
+            '</button>' +
+            '<button type="button" onclick="closeTerminalTab(' + t.id + ')" class="text-slate-400 hover:text-white ml-0.5">&times;</button>' +
+          '</div>'
+        );
+      }).join('');
+
+      bar.innerHTML = tabsHtml +
+        '<button type="button" onclick="addTerminalTab()" class="px-2 py-1 rounded text-xs text-slate-400 hover:text-white hover:bg-white/5 transition" title="New SSH Shell Tab">+</button>';
+
+      const navCount = document.getElementById('nav-terminals-count');
+      if (navCount) navCount.textContent = 'Terminals ' + terminalTabs.length;
+    }
+
+    function selectTerminalTab(id) {
+      activeTermTabId = id;
+      renderTerminalTabs();
+    }
+
+    function addTerminalTab() {
+      const nextId = terminalTabs.length ? Math.max(...terminalTabs.map(t => t.id)) + 1 : 1;
+      terminalTabs.push({ id: nextId, title: 'terminal ' + nextId, cwd: '~' });
+      activeTermTabId = nextId;
+      renderTerminalTabs();
+      showToast('Opened terminal ' + nextId);
+    }
+
+    function closeTerminalTab(id) {
+      if (terminalTabs.length <= 1) {
+        showToast('At least 1 active terminal tab is required');
+        return;
+      }
+      terminalTabs = terminalTabs.filter(t => t.id !== id);
+      if (activeTermTabId === id) {
+        activeTermTabId = terminalTabs[0].id;
+      }
+      renderTerminalTabs();
+    }
+
+    function setTerminalSplit(mode) {
+      termSplitMode = mode;
+      const wrapper = document.getElementById('term-panes-wrapper');
+      const secPane = document.getElementById('term-secondary-pane');
+      const bSingle = document.getElementById('split-btn-single');
+      const bVert = document.getElementById('split-btn-vertical');
+      const bHoriz = document.getElementById('split-btn-horizontal');
+
+      const inactive = 'p-1.5 rounded text-slate-400 hover:text-slate-200 hover:bg-white/5 transition';
+      const active = 'p-1.5 rounded term-active-blue';
+
+      bSingle.className = mode === 'single' ? active : inactive;
+      bVert.className = mode === 'vertical' ? active : inactive;
+      bHoriz.className = mode === 'horizontal' ? active : inactive;
+
+      if (mode === 'single') {
+        wrapper.className = 'flex-1 grid grid-cols-1 min-h-0 overflow-hidden';
+        secPane.classList.add('hidden');
+        secPane.classList.remove('flex');
+      } else if (mode === 'vertical') {
+        wrapper.className = 'flex-1 grid grid-cols-1 md:grid-cols-2 min-h-0 overflow-hidden divide-x divide-[#161f30]';
+        secPane.classList.remove('hidden');
+        secPane.classList.add('flex');
+      } else {
+        wrapper.className = 'flex-1 grid grid-rows-2 min-h-0 overflow-hidden divide-y divide-[#161f30]';
+        secPane.classList.remove('hidden');
+        secPane.classList.add('flex');
+      }
+    }
+
+    function renderTerminalHistory() {
+      const container = document.getElementById('term-history-output');
+      if (!container) return;
+
+      container.innerHTML = terminalHistory.map(item => {
+        if (item.type === 'banner') return item.html;
+        return (
+          '<div class="space-y-1">' +
+            '<div class="flex items-center gap-2">' +
+              '<span class="text-emerald-400 font-semibold">root@vultr</span><span class="text-slate-400">:</span><span class="text-blue-400 font-semibold">' + item.cwd + '</span><span class="text-slate-300">#</span>' +
+              '<span class="text-slate-100">' + item.cmd + '</span>' +
+            '</div>' +
+            item.output +
+          '</div>'
+        );
+      }).join('');
+
+      const vp = document.getElementById('term-scroll-viewport');
+      if (vp) vp.scrollTop = vp.scrollHeight;
+    }
+
+    function handleTerminalSubmit(e) {
+      e.preventDefault();
+      const inp = document.getElementById('term-cmd-input');
+      const raw = inp.value.trim();
+      if (!raw) return;
+      inp.value = '';
+      runTerminalCommand(raw);
+    }
+
+    function clearTerminalOutput() {
+      terminalHistory = [];
+      renderTerminalHistory();
+    }
+
+    function runTerminalCommand(cmd) {
+      const clean = cmd.trim();
+      if (clean === 'clear') {
+        clearTerminalOutput();
+        return;
+      }
+
+      let outputHtml = '';
+      if (clean === 'help') {
+        outputHtml =
+          '<div class="text-slate-300 pl-2 border-l-2 border-blue-500/50 space-y-0.5">' +
+            '<div class="text-blue-400 font-semibold">Available interactive demo commands:</div>' +
+            '<div><span class="text-emerald-400">sysinfo</span>      — Display host hardware, load &amp; network summary</div>' +
+            '<div><span class="text-emerald-400">docker ps</span>    — List active containers on this host</div>' +
+            '<div><span class="text-emerald-400">ss -tulnp</span>    — Inspect listening TCP/UDP sockets</div>' +
+            '<div><span class="text-emerald-400">df -h</span>        — Show mounted filesystem usage</div>' +
+            '<div><span class="text-emerald-400">free -m</span>      — Show memory and swap allocation</div>' +
+            '<div><span class="text-emerald-400">htop</span> / <span class="text-emerald-400">top</span>  — Snapshot top CPU/Memory processes</div>' +
+            '<div><span class="text-emerald-400">clear</span>        — Clear terminal scrollback</div>' +
+          '</div>';
+      } else if (clean === 'sysinfo') {
+        outputHtml =
+          '<div class="text-slate-300 pl-2 border-l-2 border-emerald-500/50 space-y-0.5">' +
+            '<div><span class="text-slate-500">Host:</span>      vultr.guest (139.180.185.2)</div>' +
+            '<div><span class="text-slate-500">Uptime:</span>    42 days, 7 hours, 15 minutes</div>' +
+            '<div><span class="text-slate-500">CPU:</span>       AMD EPYC-Rome Processor (1 vCPU @ 2.0GHz) &bull; 3.1% used</div>' +
+            '<div><span class="text-slate-500">Memory:</span>    657.0 MiB / 955.7 MiB (68.7%)</div>' +
+            '<div><span class="text-slate-500">Disk (/):</span>  14.7 GB / 22.9 GB (64.1% ext4)</div>' +
+          '</div>';
+      } else if (clean === 'docker ps' || clean === 'docker stats --no-stream') {
+        outputHtml =
+          '<pre class="text-slate-300 pl-2 border-l-2 border-blue-500/50 overflow-x-auto text-[11px]">' +
+          'CONTAINER ID   IMAGE                                        STATUS                  NAMES\n' +
+          '<span class="text-blue-400">7038eb8cfaa3</span>   korebhaumik/ghosttube:2026-10-11-19-31...    <span class="text-emerald-400">Up 12 days (healthy)</span>    ghosttube' +
+          '</pre>';
+      } else if (clean === 'df -h') {
+        outputHtml =
+          '<pre class="text-slate-300 pl-2 border-l-2 border-[#1b263b] overflow-x-auto text-[11px]">' +
+          'Filesystem      Size  Used Avail Use% Mounted on\n' +
+          '/dev/vda1      22.9G 14.7G  7.2G  <span class="text-amber-300">65%</span> /\n' +
+          'tmpfs           478M     0  478M   0% /dev/shm' +
+          '</pre>';
+      } else if (clean === 'free -m') {
+        outputHtml =
+          '<pre class="text-slate-300 pl-2 border-l-2 border-[#1b263b] overflow-x-auto text-[11px]">' +
+          '               total        used        free      shared  buff/cache   available\n' +
+          'Mem:             955         535         176           4         244         298\n' +
+          'Swap:              0           0           0' +
+          '</pre>';
+      } else if (clean === 'ss -tulnp') {
+        outputHtml =
+          '<pre class="text-slate-300 pl-2 border-l-2 border-[#1b263b] overflow-x-auto text-[11px]">' +
+          'Netid  State   Local Address:Port   Peer Address:Port  Process\n' +
+          'tcp    LISTEN  0.0.0.0:<span class="text-emerald-400">22</span>           0.0.0.0:*          users:(("sshd",pid=842))\n' +
+          'tcp    LISTEN  *:<span class="text-blue-400">443</span>                *:*                users:(("ghosttube",pid=18492))\n' +
+          'tcp    LISTEN  127.0.0.1:<span class="text-blue-400">8080</span>       0.0.0.0:*          users:(("docker-proxy",pid=18471))' +
+          '</pre>';
+      } else if (clean === 'top' || clean === 'htop') {
+        outputHtml =
+          '<pre class="text-slate-300 pl-2 border-l-2 border-[#1b263b] overflow-x-auto text-[11px]">' +
+          '  PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND\n' +
+          '18492 root      20   0  712.4m  67.3m  24.1m S   <span class="text-emerald-400">1.8</span>   7.0  14:22.19 ghosttube\n' +
+          '  812 root      20   0 1420.1m 118.4m  48.2m S   <span class="text-blue-400">0.7</span>  12.3  89:11.04 dockerd\n' +
+          '19402 root      20   0   18.4m   9.8m   7.9m S   0.1   1.0   0:00.42 sshd' +
+          '</pre>';
+      } else {
+        outputHtml =
+          '<div class="text-slate-400 pl-2 border-l-2 border-[#1b263b]">' +
+            'exec: <span class="text-slate-200">' + clean + '</span> &bull; exit code 0 (try <span class="text-blue-400">help</span>, <span class="text-blue-400">sysinfo</span>, <span class="text-blue-400">docker ps</span>, <span class="text-blue-400">ss -tulnp</span>)' +
+          '</div>';
+      }
+
+      terminalHistory.push({
+        type: 'cmd',
+        cwd: '~',
+        cmd: clean,
+        output: outputHtml
+      });
+      renderTerminalHistory();
+    }
+
+    function switchRadarTab(tab) {
+      ['net', 'procs', 'sec'].forEach(k => {
+        const v = document.getElementById('radar-view-' + k);
+        const b = document.getElementById('radar-tab-' + k);
+        if (k === tab) {
+          v.classList.remove('hidden');
+          b.className = 'px-2 py-1 rounded text-[11px] term-active-blue flex items-center gap-1.5';
+        } else {
+          v.classList.add('hidden');
+          b.className = 'px-2 py-1 rounded text-[11px] text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition';
+        }
+      });
+    }
+
+    // =========================================================================
+    // 1. LOG STREAM DATA
+    // =========================================================================
+    const logEntries = [
+      {
+        line: 500,
+        timestamp: '14:51:21.205',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69910528,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69910528,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      },
+      {
+        line: 499,
+        timestamp: '14:50:21.203',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69910528,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69910528,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      },
+      {
+        line: 498,
+        timestamp: '14:49:21.198',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69779456,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69779456,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      },
+      {
+        line: 497,
+        timestamp: '14:48:21.192',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69779456,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69779456,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      },
+      {
+        line: 496,
+        timestamp: '14:47:21.192',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69779456,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69779456,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      },
+      {
+        line: 495,
+        timestamp: '14:46:21.186',
+        level: 'info',
+        raw: '{"event":"resources","rssBytes":69779456,"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}',
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: 69779456,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      }
+    ];
+
+    let expandedLogLines = new Set([499]);
+    let syntaxTintEnabled = true;
+    let isLive = true;
+    let isFollowing = true;
+    let activeSeverity = 'all';
+
+    function formatRawJsonLine(rawStr) {
+      if (!syntaxTintEnabled) {
+        return '<span class="text-slate-200">' + rawStr + '</span>';
+      }
+      return rawStr
+        .replace(/"([^"]+)":/g, '<span class="text-slate-300">"$1"</span><span class="text-slate-500">:</span>')
+        .replace(/:("[^"]+")/g, ':<span class="text-emerald-400">$1</span>')
+        .replace(/:(\d+)/g, ':<span class="text-amber-300">$1</span>');
+    }
+
+    function formatExpandedJsonBlock(parsedObj) {
+      const pretty = JSON.stringify(parsedObj, null, 2);
+      return pretty
+        .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:')
+        .replace(/: "([^"]+)"/g, ': <span class="text-emerald-400">"$1"</span>')
+        .replace(/: (\d+)/g, ': <span class="text-amber-300">$1</span>');
+    }
+
+    function toggleLogExpand(lineNo) {
+      if (expandedLogLines.has(lineNo)) {
+        expandedLogLines.delete(lineNo);
+      } else {
+        expandedLogLines.add(lineNo);
+      }
+      renderLogLines();
+    }
+
+    function copyExpandedJson(lineNo) {
+      const entry = logEntries.find(e => e.line === lineNo);
+      if (entry) {
+        copyText(JSON.stringify(entry.parsed, null, 2), 'Copied formatted JSON');
+      }
+    }
+
+    function renderLogLines() {
+      const viewport = document.getElementById('log-viewport');
+      if (!viewport) return;
+      const query = (document.getElementById('log-search')?.value || '').trim().toLowerCase();
+
+      const filtered = logEntries.filter(entry => {
+        if (activeSeverity !== 'all') return false;
+        if (!query) return true;
+        return (
+          entry.raw.toLowerCase().includes(query) ||
+          String(entry.line).includes(query) ||
+          entry.timestamp.includes(query)
+        );
+      });
+
+      if (filtered.length === 0) {
+        viewport.innerHTML = '<div class="px-6 py-12 text-center text-slate-500 text-xs">No log lines matching current filter.</div>';
+        return;
+      }
+
+      viewport.innerHTML = filtered.map(entry => {
+        const isExpanded = expandedLogLines.has(entry.line);
+        const fieldCount = Object.keys(entry.parsed).length;
+        const rowClass = isExpanded ? 'log-line-row log-line-expanded' : 'log-line-row';
+        const chevronHtml = isExpanded ? '&#8964;' : '&rsaquo;';
+
+        let expandedDrawerHtml = '';
+        if (isExpanded) {
+          expandedDrawerHtml =
+            '<div class="pl-4 sm:pl-[182px] pr-5 py-2">' +
+              '<div style="background-color: #090d15; border: 1px solid #1b2436;" class="rounded overflow-hidden">' +
+                '<div style="background-color: #0c111b; border-bottom: 1px solid #182030;" class="px-3.5 py-1.5 flex items-center justify-between text-[11px]">' +
+                  '<span class="text-slate-400">JSON &bull; ' + fieldCount + ' fields</span>' +
+                  '<button onclick="event.stopPropagation(); copyExpandedJson(' + entry.line + ')" class="text-slate-200 hover:text-white flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-white/5 transition">' +
+                    '<i data-lucide="copy" class="w-3 h-3 text-slate-400"></i>' +
+                    '<span>Copy JSON</span>' +
+                  '</button>' +
+                '</div>' +
+                '<pre class="p-3.5 text-xs font-mono leading-[1.5] text-slate-300 overflow-x-auto">' + formatExpandedJsonBlock(entry.parsed) + '</pre>' +
+              '</div>' +
+            '</div>';
+        }
+
+        return (
+          '<div class="' + rowClass + '">' +
+            '<div onclick="toggleLogExpand(' + entry.line + ')" class="px-4 py-1 flex items-start gap-3.5 cursor-pointer group">' +
+              '<span class="w-8 text-right text-slate-500 select-none shrink-0">' + entry.line + '</span>' +
+              '<span class="text-slate-400 select-none shrink-0">' + entry.timestamp + '</span>' +
+              '<span class="text-slate-600 select-none shrink-0">-</span>' +
+              '<span class="text-slate-400 group-hover:text-white select-none shrink-0 w-3 text-center">' + chevronHtml + '</span>' +
+              '<div class="flex-1 min-w-0 break-all text-slate-200 leading-[1.45]">' + formatRawJsonLine(entry.raw) + '</div>' +
+            '</div>' +
+            expandedDrawerHtml +
+          '</div>'
+        );
+      }).join('');
+
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    function setSeverityFilter(sev) {
+      activeSeverity = sev;
+      ['all', 'error', 'warn', 'info', 'debug'].forEach(key => {
+        const btn = document.getElementById('sev-' + key);
+        if (key === sev) {
+          btn.classList.add('border-slate-200');
+          btn.classList.remove('border-transparent');
+        } else {
+          btn.classList.remove('border-slate-200');
+          btn.classList.add('border-transparent');
+        }
+      });
+      renderLogLines();
+    }
+
+    function toggleSyntaxTint() {
+      syntaxTintEnabled = !syntaxTintEnabled;
+      document.getElementById('view-options-label').textContent =
+        syntaxTintEnabled ? 'View options' : 'View: Plain text';
+      renderLogLines();
+      showToast(syntaxTintEnabled ? 'Subtle JSON syntax tint enabled' : 'Plain white raw JSON mode');
+    }
+
+    function toggleLivePolling() {
+      isLive = !isLive;
+      const statusEl = document.getElementById('stream-live-status');
+      const labelEl = document.getElementById('live-pause-label');
+      const iconEl = document.getElementById('live-pause-icon');
+
+      if (isLive) {
+        statusEl.textContent = 'live • 3s poll';
+        statusEl.className = 'text-emerald-400';
+        labelEl.textContent = 'Live';
+        iconEl.textContent = '||';
+        showToast('Live polling active (every 3s)');
+      } else {
+        statusEl.textContent = 'paused';
+        statusEl.className = 'text-amber-400';
+        labelEl.textContent = 'Paused';
+        iconEl.textContent = '▶';
+        showToast('Live log polling paused');
+      }
+    }
+
+    function toggleFollowMode() {
+      isFollowing = !isFollowing;
+      const btn = document.getElementById('btn-follow');
+      btn.className = isFollowing
+        ? 'px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5'
+        : 'px-2.5 py-1 rounded text-xs term-btn flex items-center gap-1.5';
+      showToast(isFollowing ? 'Following newest log lines' : 'Follow disabled');
+    }
+
+    function updateTailDepth(val) {
+      document.getElementById('cli-tail-arg').textContent = '--tail ' + val;
+      document.getElementById('sev-all-count').textContent = val;
+      document.getElementById('stream-count-status').textContent = val + ' / ' + val + ' lines';
+      showToast('Updated CLI tail to --tail ' + val);
+    }
+
+    function fetchLatestLog() {
+      const nextLine = logEntries[0].line + 1;
+      const now = new Date();
+      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const rss = 69910528 + Math.floor(Math.random() * 4096);
+      const raw = '{"event":"resources","rssBytes":' + rss + ',"extraction":{"active":0,"queued":0},"streams":{"active":0,"paused":0,"preparing":0,"cachedBytes":31322603}}';
+
+      logEntries.unshift({
+        line: nextLine,
+        timestamp: ts,
+        level: 'info',
+        raw: raw,
+        parsed: {
+          event: "resources",
+          extraction: { active: 0, queued: 0 },
+          rssBytes: rss,
+          streams: { active: 0, cachedBytes: 31322603, paused: 0, preparing: 0 }
+        }
+      });
+      renderLogLines();
+      showToast('Appended line ' + nextLine);
+    }
+
+    function copyAllVisibleLogs() {
+      const text = logEntries.map(e => e.line + '  ' + e.timestamp + '  -  ' + e.raw).join('\n');
+      copyText(text, 'Copied all log lines');
+    }
+
+    function switchModalTab(tab) {
+      const logsView = document.getElementById('modal-view-logs');
+      const inspectView = document.getElementById('modal-view-inspect');
+      const tabLogs = document.getElementById('modal-tab-logs');
+      const tabInspect = document.getElementById('modal-tab-inspect');
+
+      if (tab === 'logs') {
+        logsView.classList.remove('hidden');
+        inspectView.classList.add('hidden');
+        tabLogs.className = 'px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5';
+        tabInspect.className = 'px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition';
+      } else {
+        logsView.classList.add('hidden');
+        inspectView.classList.remove('hidden');
+        tabInspect.className = 'px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5';
+        tabLogs.className = 'px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition';
+      }
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    function openModal(tab, containerName) {
+      document.getElementById('modal-container-name').textContent = containerName || 'ghosttube';
+      const backdrop = document.getElementById('modal-backdrop');
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+      switchModalTab(tab || 'logs');
+      renderLogLines();
+    }
+
+    function closeModal() {
+      const backdrop = document.getElementById('modal-backdrop');
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+    }
+
+    // =========================================================================
+    // 2. BACKGROUND DASHBOARD (`Containers` View)
+    // =========================================================================
+    const primaryContainer = {
+      id: '7038eb8cfaa3',
+      name: 'ghosttube',
+      image: 'korebhaumik/ghosttube:2026-10-11-19-31-27c8bb57',
+      status: 'running',
+      cpu: 0.01,
+      memUsed: 67.33,
+      memLimit: 448,
+      uptime: 'Up 12 days (healthy)',
+      ports: 'No published ports'
+    };
+
+    const extraContainers = [
+      {
+        id: '91a4f02c88e1',
+        name: 'redis-cache',
+        image: 'redis:7.4-alpine',
+        status: 'running',
+        cpu: 0.42,
+        memUsed: 34.20,
+        memLimit: 256,
+        uptime: 'Up 41 days (healthy)',
+        ports: '6379/tcp'
+      },
+      {
+        id: 'c42d9910ab74',
+        name: 'caddy-proxy',
+        image: 'caddy:2.8-alpine',
+        status: 'running',
+        cpu: 0.18,
+        memUsed: 48.90,
+        memLimit: 512,
+        uptime: 'Up 41 days (healthy)',
+        ports: '80/tcp, 443/tcp'
+      },
+      {
+        id: 'e09b1175fc12',
+        name: 'db-migrator',
+        image: 'korebhaumik/migrator:2026-10-01',
+        status: 'exited',
+        cpu: 0.00,
+        memUsed: 0.00,
+        memLimit: 128,
+        uptime: 'Exited (0) 12 days ago',
+        ports: 'No published ports'
+      }
+    ];
+
+    let demoFourMode = false;
+    let dashFilter = 'all';
+    let dashView = 'grid';
+
+    function getContainers() {
+      return demoFourMode ? [primaryContainer, ...extraContainers] : [primaryContainer];
+    }
+
+    function renderContainers() {
+      const all = getContainers();
+      const runningCount = all.filter(c => c.status === 'running').length;
+      const exitedCount = all.filter(c => c.status === 'exited').length;
+      const cpuSum = all.reduce((s, c) => s + c.cpu, 0);
+      const portsCount = all.filter(c => c.ports !== 'No published ports').length;
+
+      document.getElementById('kpi-total').textContent = all.length;
+      document.getElementById('kpi-running').textContent = runningCount;
+      document.getElementById('kpi-exited').textContent = exitedCount;
+      document.getElementById('kpi-cpu').textContent = demoFourMode ? cpuSum.toFixed(1) + '%' : '0.0%';
+      document.getElementById('kpi-images').textContent = all.length;
+      document.getElementById('kpi-ports').textContent = portsCount;
+      document.getElementById('nav-docker-label').textContent = 'Docker ' + all.length;
+      document.getElementById('footer-docker-summary').textContent = 'docker: ' + all.length + (all.length === 1 ? ' container' : ' containers');
+
+      const q = (document.getElementById('dash-search')?.value || '').trim().toLowerCase();
+      const sortBy = document.getElementById('dash-sort')?.value || 'status';
+
+      let filtered = all.filter(c => {
+        const mStatus = dashFilter === 'all' || c.status === dashFilter;
+        const mQuery = !q || c.name.includes(q) || c.id.includes(q) || c.image.toLowerCase().includes(q);
+        return mStatus && mQuery;
+      });
+
+      filtered.sort((a, b) => {
+        if (sortBy === 'name') return a.name.localeCompare(b.name);
+        if (sortBy === 'cpu') return b.cpu - a.cpu;
+        if (sortBy === 'memory') return b.memUsed - a.memUsed;
+        return a.status === 'running' ? -1 : 1;
+      });
+
+      document.getElementById('dash-count-label').textContent =
+        filtered.length + (filtered.length === 1 ? ' container' : ' containers');
+
+      const grid = document.getElementById('containers-grid');
+      grid.className = dashView === 'grid'
+        ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5'
+        : 'flex flex-col gap-2';
+
+      grid.innerHTML = filtered.map(c => {
+        const isRunning = c.status === 'running';
+        const memPct = Math.min(100, Math.max(2, (c.memUsed / c.memLimit) * 100)).toFixed(0);
+        const badgeHtml = isRunning
+          ? '<span class="term-badge-running px-2 py-0.5 rounded text-[11px]">Running</span>'
+          : '<span class="px-2 py-0.5 rounded text-[11px] bg-slate-800/80 text-slate-400 border border-slate-700">Exited</span>';
+        const cpuColorClass = isRunning ? 'text-emerald-400' : 'text-slate-500';
+        const cpuWidth = isRunning ? Math.max(4, c.cpu * 20) : 0;
+        const memWidth = isRunning ? memPct : 0;
+
+        return (
+          '<article class="term-card rounded-md p-4 flex flex-col justify-between">' +
+            '<div>' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2">' +
+                  '<i data-lucide="box" class="w-4 h-4 text-blue-400"></i>' +
+                  '<span class="font-sans font-semibold text-sm text-slate-100">' + c.name + '</span>' +
+                '</div>' +
+                badgeHtml +
+              '</div>' +
+              '<div class="mt-1.5 text-[11px] text-slate-400 flex items-center gap-1.5">' +
+                '<button onclick="copyText(\'' + c.id + '\', \'Copied ID\')" class="hover:text-slate-200">' + c.id + '</button>' +
+                '<span class="text-slate-600">&bull;</span>' +
+                '<span class="text-blue-400">Container</span>' +
+              '</div>' +
+              '<div class="mt-2 text-[11px] text-slate-300 truncate" title="' + c.image + '">' + c.image + '</div>' +
+              '<div style="background-color: #080b11; border: 1px solid #161e2e;" class="mt-3 rounded p-3 grid grid-cols-2 gap-4">' +
+                '<div>' +
+                  '<div class="text-[10px] uppercase text-slate-400 flex items-center gap-1">' +
+                    '<i data-lucide="cpu" class="w-3 h-3 text-slate-500"></i>' +
+                    '<span>CPU</span>' +
+                  '</div>' +
+                  '<div class="text-base font-medium ' + cpuColorClass + ' mt-1">' + c.cpu.toFixed(2) + '%</div>' +
+                  '<div class="mt-1.5 h-1 w-full bg-[#121826] rounded-full overflow-hidden">' +
+                    '<div class="h-full bg-blue-400" style="width: ' + cpuWidth + '%"></div>' +
+                  '</div>' +
+                '</div>' +
+                '<div>' +
+                  '<div class="text-[10px] uppercase text-slate-400 flex items-center gap-1">' +
+                    '<i data-lucide="hard-drive" class="w-3 h-3 text-slate-500"></i>' +
+                    '<span>MEMORY</span>' +
+                  '</div>' +
+                  '<div class="text-base font-medium text-slate-100 mt-1">' + c.memUsed.toFixed(2) + 'MiB</div>' +
+                  '<div class="mt-1.5 h-1 w-full bg-[#121826] rounded-full overflow-hidden">' +
+                    '<div class="h-full bg-blue-400" style="width: ' + memWidth + '%"></div>' +
+                  '</div>' +
+                  '<div class="text-[10px] text-slate-400 mt-1">of ' + c.memLimit + 'MiB</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="mt-3 space-y-1 text-[11px] text-slate-400 font-sans">' +
+                '<div>' + c.uptime + '</div>' +
+                '<div class="text-slate-500">' + c.ports + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="border-top: 1px solid #171f2f;" class="mt-3.5 pt-3 flex items-center justify-between text-xs">' +
+              '<div class="flex items-center gap-2">' +
+                '<button onclick="switchScreen(\'logs\')" class="px-2.5 py-1 rounded text-slate-300 hover:text-white hover:bg-[#141c2b] transition flex items-center gap-1.5">' +
+                  '<i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i>' +
+                  '<span>Logs</span>' +
+                '</button>' +
+                '<button onclick="openModal(\'inspect\', \'' + c.name + '\')" class="px-2.5 py-1 rounded text-slate-300 hover:text-white hover:bg-[#141c2b] transition flex items-center gap-1.5">' +
+                  '<i data-lucide="scan-search" class="w-3.5 h-3.5 text-slate-400"></i>' +
+                  '<span>Inspect</span>' +
+                '</button>' +
+                '<button onclick="showToast(\'Opening shell into ' + c.name + '...\')" class="px-2.5 py-1 rounded term-active-blue flex items-center gap-1.5">' +
+                  '<span>&gt;_</span>' +
+                  '<span>Shell</span>' +
+                '</button>' +
+              '</div>' +
+              '<button onclick="showToast(\'More actions for ' + c.name + '\')" class="px-1.5 py-1 rounded text-slate-400 hover:text-slate-200">&bull;&bull;&bull;</button>' +
+            '</div>' +
+          '</article>'
+        );
+      }).join('');
+
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    function setDashFilter(f) {
+      dashFilter = f;
+      ['all', 'running', 'exited'].forEach(k => {
+        const btn = document.getElementById('dash-filter-' + k);
+        btn.className = k === f
+          ? 'px-2.5 py-1 rounded text-xs term-active-blue'
+          : 'px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent';
+      });
+      renderContainers();
+    }
+
+    function setDashView(v) {
+      dashView = v;
+      ['grid', 'list'].forEach(k => {
+        const btn = document.getElementById('dash-view-' + k);
+        btn.className = k === v
+          ? 'px-2.5 py-1 rounded text-xs term-active-blue flex items-center gap-1.5'
+          : 'px-2.5 py-1 rounded text-xs text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5';
+      });
+      renderContainers();
+    }
+
+    function toggleDemoContainers() {
+      demoFourMode = !demoFourMode;
+      const btn = document.getElementById('demo-toggle-btn');
+      if (btn) {
+        btn.textContent = demoFourMode ? 'Reset to 1 Container' : '+ Simulate 4 Containers';
+      }
+      renderContainers();
+      showToast(demoFourMode ? 'Simulated 4 containers' : 'Reset to single ghosttube container');
+    }
+
+    function refreshDashboard() {
+      const icon = document.getElementById('dash-refresh-icon');
+      icon.classList.add('rotate-180');
+      setTimeout(() => icon.classList.remove('rotate-180'), 300);
+      renderContainers();
+      showToast('Refreshed container metrics');
+    }
+
+    // =========================================================================
+    // 3. UTILITIES & KEYBOARD SHORTCUTS
+    // =========================================================================
+    function copyText(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast(label || 'Copied to clipboard');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-message').textContent = msg;
+      t.classList.remove('translate-y-12', 'opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.classList.add('translate-y-12', 'opacity-0');
+      }, 2200);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+      }
+    });
+
+    setInterval(() => {
+      const d = new Date();
+      const tStr = d.toTimeString().split(' ')[0];
+      const clockEl = document.getElementById('status-clock');
+      if (clockEl) clockEl.textContent = tStr;
+      const termClockEl = document.getElementById('term-status-clock');
+      if (termClockEl) termClockEl.textContent = tStr;
+
+      // Subtle live telemetry jitter on the Terminal Workbench
+      const cpuEl = document.getElementById('telemetry-cpu-val');
+      if (cpuEl) {
+        const nextCpu = (2.6 + Math.random() * 1.4).toFixed(1);
+        cpuEl.textContent = nextCpu + '%';
+      }
+      const rxEl = document.getElementById('net-rx-rate');
+      const txEl = document.getElementById('net-tx-rate');
+      if (rxEl && txEl) {
+        rxEl.textContent = (1.15 + Math.random() * 0.55).toFixed(2) + ' MB/s';
+        txEl.textContent = Math.floor(540 + Math.random() * 190) + ' KB/s';
+      }
+    }, 1500);
+
+    window.onload = () => {
+      renderSavedHosts();
+      updateSshPreview();
+      renderTerminalTabs();
+      renderTerminalHistory();
+      renderContainers();
+      renderLogLines();
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    };
+  </script>
+</body>
+</html>

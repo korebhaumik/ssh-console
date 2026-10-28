@@ -15,24 +15,27 @@ pub fn data_dir() -> PathBuf {
 
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
-    fs::create_dir_all(path.parent().context("Invalid storage path")?)?;
+    let parent = path.parent().context("Invalid storage path")?;
+    fs::create_dir_all(parent)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     }
-    let tmp = path.with_extension("tmp");
-    let mut opts = fs::OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
+    // A unique, privately created temporary file avoids symlink/stale-file
+    // hazards and is removed automatically if writing or replacement fails.
+    let mut file = tempfile::Builder::new()
+        .prefix(".console-")
+        .tempfile_in(parent)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        use std::os::unix::fs::PermissionsExt;
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))?;
     }
-    let mut file = opts.open(&tmp)?;
     file.write_all(data)?;
-    file.sync_all()?;
-    fs::rename(tmp, path)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -52,41 +55,38 @@ pub fn save_profiles(profiles: &[Profile]) -> Result<()> {
     )
 }
 
-const SERVICE: &str = "com.kore.ssh-console.credentials";
-
-#[cfg(target_os = "macos")]
+/// Local credential storage is deliberately independent of macOS Keychain.
+/// Files are not encrypted; `write_private` restricts access to the owner.
 pub fn save_credentials(id: &str, credentials: Option<&Credentials>) -> Result<()> {
-    use security_framework::passwords::{delete_generic_password, set_generic_password};
-    if let Some(credentials) = credentials {
-        let data = zeroize::Zeroizing::new(serde_json::to_vec(credentials)?);
-        set_generic_password(SERVICE, id, &data)
-            .context("Could not save credentials to macOS Keychain")?;
-    } else if let Err(err) = delete_generic_password(SERVICE, id)
-        && err.code() != -25300
-    {
-        return Err(err.into());
-    }
-    Ok(())
+    save_credentials_at(&data_dir().join("credentials.json"), id, credentials)
 }
-#[cfg(target_os = "macos")]
+
 pub fn load_credentials(id: &str) -> Result<Credentials> {
-    match security_framework::passwords::get_generic_password(SERVICE, id) {
-        Ok(data) => Ok(serde_json::from_slice(&zeroize::Zeroizing::new(data))?),
-        Err(err) if err.code() == -25300 => Ok(Credentials::default()),
-        Err(err) => Err(err).context("Could not read credentials from macOS Keychain"),
+    load_credentials_at(&data_dir().join("credentials.json"), id)
+}
+
+fn read_credentials(path: &Path) -> Result<BTreeMap<String, Credentials>> {
+    match fs::read(path) {
+        Ok(raw) => serde_json::from_slice(&zeroize::Zeroizing::new(raw))
+            .context("Could not parse local credentials file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(error) => Err(error).context("Could not read local credentials file"),
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn save_credentials(_: &str, credentials: Option<&Credentials>) -> Result<()> {
-    if credentials.is_some() {
-        bail!("Credential caching requires macOS Keychain");
-    }
-    Ok(())
+fn load_credentials_at(path: &Path, id: &str) -> Result<Credentials> {
+    Ok(read_credentials(path)?.remove(id).unwrap_or_default())
 }
-#[cfg(not(target_os = "macos"))]
-pub fn load_credentials(_: &str) -> Result<Credentials> {
-    Ok(Credentials::default())
+
+fn save_credentials_at(path: &Path, id: &str, credentials: Option<&Credentials>) -> Result<()> {
+    let mut saved = read_credentials(path)?;
+    if let Some(credentials) = credentials {
+        saved.insert(id.to_owned(), credentials.clone());
+    } else if saved.remove(id).is_none() {
+        return Ok(());
+    }
+    let encoded = zeroize::Zeroizing::new(serde_json::to_vec_pretty(&saved)?);
+    write_private(path, &encoded).context("Could not save local credentials file")
 }
 
 /// Accepts the browser application's `ssh_saved_profiles` JSON export.
@@ -145,6 +145,138 @@ pub fn verify_host(path: &Path, host: &str, fingerprint: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_credentials_roundtrip_update_and_delete_are_profile_scoped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data/credentials.json");
+        assert!(
+            load_credentials_at(&path, "missing")
+                .unwrap()
+                .password
+                .is_empty()
+        );
+        save_credentials_at(&path, "missing", None).unwrap();
+        assert!(
+            !path.exists(),
+            "Disabling caching should not create a credential file"
+        );
+        let password = Credentials {
+            password: "fixture-password".into(),
+            private_key: String::new(),
+            passphrase: String::new(),
+        };
+        let key = Credentials {
+            private_key: "fixture-private-key".into(),
+            passphrase: "fixture-passphrase".into(),
+            password: String::new(),
+        };
+        save_credentials_at(&path, "password-profile", Some(&password)).unwrap();
+        save_credentials_at(&path, "key-profile", Some(&key)).unwrap();
+        assert_eq!(
+            load_credentials_at(&path, "password-profile")
+                .unwrap()
+                .password,
+            password.password
+        );
+        let restored = load_credentials_at(&path, "key-profile").unwrap();
+        assert_eq!(restored.private_key, key.private_key);
+        assert_eq!(restored.passphrase, key.passphrase);
+        let updated = Credentials {
+            password: "updated-password".into(),
+            private_key: String::new(),
+            passphrase: String::new(),
+        };
+        save_credentials_at(&path, "password-profile", Some(&updated)).unwrap();
+        assert_eq!(
+            load_credentials_at(&path, "password-profile")
+                .unwrap()
+                .password,
+            updated.password
+        );
+        save_credentials_at(&path, "password-profile", None).unwrap();
+        assert!(
+            load_credentials_at(&path, "password-profile")
+                .unwrap()
+                .password
+                .is_empty()
+        );
+        assert_eq!(
+            load_credentials_at(&path, "key-profile")
+                .unwrap()
+                .private_key,
+            key.private_key
+        );
+        save_credentials_at(&path, "key-profile", None).unwrap();
+        assert!(read_credentials(&path).unwrap().is_empty());
+        assert!(!fs::read_to_string(&path).unwrap().contains("fixture-"));
+    }
+
+    #[test]
+    fn corrupt_credentials_are_reported_and_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.json");
+        let broken = b"{ invalid json";
+        fs::write(&path, broken).unwrap();
+        assert!(load_credentials_at(&path, "profile").is_err());
+        assert!(save_credentials_at(&path, "profile", Some(&Credentials::default())).is_err());
+        assert!(save_credentials_at(&path, "profile", None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), broken);
+        assert!(load_credentials_at(dir.path(), "profile").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_writes_enforce_permissions_and_ignore_stale_symlinks() {
+        use std::os::unix::{fs::PermissionsExt, fs::symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let path = data.join("credentials.json");
+        let decoy = dir.path().join("untouched.txt");
+        fs::write(&decoy, b"unchanged").unwrap();
+        symlink(&decoy, path.with_extension("tmp")).unwrap();
+        fs::write(&path, b"{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+        // Replace a valid but overly permissive file, tightening both file and directory.
+        save_credentials_at(
+            &path,
+            "profile",
+            Some(&Credentials {
+                password: "synthetic".into(),
+                private_key: String::new(),
+                passphrase: String::new(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(&data).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(fs::read(&decoy).unwrap(), b"unchanged");
+        assert!(!fs::read_dir(&data).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".console-")
+        }));
+    }
+
+    #[test]
+    fn failed_atomic_replacement_cleans_up_private_temporary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("occupied");
+        fs::create_dir(&target).unwrap();
+        assert!(write_private(&target, b"synthetic-secret").is_err());
+        assert!(target.is_dir());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn host_key_is_pinned_and_changes_rejected() {
         let dir = tempfile::tempdir().unwrap();
