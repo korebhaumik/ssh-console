@@ -357,12 +357,7 @@ impl Console {
             egui::Popup::menu(&response).show(|ui| self.container_menu_contents(ui, c));
         });
         if busy {
-            let mut spinner = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(("action-progress", &c.id))
-                    .max_rect(rect),
-            );
-            spinner.put(rect.shrink(6.0), egui::Spinner::new().size(14.0));
+            design::loading::indicator(ui, rect.shrink(6.0), d::colors(ui).blue);
         }
     }
 }

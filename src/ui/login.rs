@@ -259,13 +259,18 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
     } else {
         Color32::from_rgb(29, 78, 216)
     };
-    let opacity = if enabled { 1.0 } else { 0.45 };
+    let opacity = if enabled || connecting { 1.0 } else { 0.45 };
     ui.painter().add(
         egui::epaint::Shadow {
             offset: [0, 4],
             blur: 20,
             spread: 0,
-            color: Color32::from_rgba_unmultiplied(37, 99, 235, if enabled { 100 } else { 20 }),
+            color: Color32::from_rgba_unmultiplied(
+                37,
+                99,
+                235,
+                if enabled || connecting { 100 } else { 20 },
+            ),
         }
         .as_shape(rect, 6.0),
     );
@@ -311,13 +316,12 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
         .painter()
         .layout_no_wrap(text.into(), d::font(12.0, d::MEDIUM), color);
     let left = rect.center().x - (galley.size().x + 26.0) / 2.0;
-    d::glyph(
-        ui,
-        d::at(rect.min, left - rect.left(), 0.0, 16.0, rect.height()),
-        Icon::Arrow,
-        16.0,
-        color,
-    );
+    let icon = d::at(rect.min, left - rect.left(), 0.0, 16.0, rect.height());
+    if connecting {
+        super::loading::indicator(ui, icon, color);
+    } else {
+        d::glyph(ui, icon, Icon::Arrow, 16.0, color);
+    }
     ui.painter().galley(
         egui::pos2(left + 26.0, rect.center().y - galley.size().y / 2.0),
         galley,

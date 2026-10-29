@@ -3,6 +3,7 @@ use super::*;
 use design::{docker as d, workspace as w};
 use egui::{Pos2, Rect};
 mod banner;
+mod loading;
 mod pane;
 mod radar;
 mod tabs;

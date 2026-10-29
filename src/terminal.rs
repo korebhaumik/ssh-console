@@ -34,6 +34,7 @@ pub struct Terminal {
     parser: vt100::Parser<Replies>,
     pub closed: bool,
     opened: bool,
+    received_output: bool,
     selection: Option<((u16, u16), (u16, u16))>,
     focus_next: bool,
 }
@@ -51,11 +52,18 @@ impl Terminal {
             ),
             closed: false,
             opened: false,
+            received_output: false,
             selection: None,
             focus_next: true,
         }
     }
+    #[cfg(any(test, feature = "qa"))]
+    pub fn qa_opening(&mut self) {
+        self.opened = true;
+    }
+
     pub fn feed(&mut self, bytes: &[u8], tx: Option<&mpsc::UnboundedSender<Command>>) {
+        self.received_output |= !bytes.is_empty();
         self.parser.process(bytes);
         let replies = std::mem::take(&mut self.parser.callbacks_mut().0);
         if !replies.is_empty()
@@ -135,6 +143,15 @@ impl Terminal {
                 rows,
             });
             self.opened = true;
+        }
+        if self.opened && !self.received_output && !self.closed {
+            crate::ui::loading::status(
+                ui,
+                Rect::from_min_size(inner.min, Vec2::new(inner.width(), 24.0)),
+                "Opening shell",
+                crate::ui::workspace::font(11.0),
+                crate::ui::palette(ui).blue,
+            );
         }
         if response.clicked() || self.focus_next {
             response.request_focus();
@@ -364,6 +381,7 @@ impl Terminal {
             }
         }
         if response.has_focus()
+            && (!self.opened || self.received_output)
             && !screen.hide_cursor()
             && screen.scrollback() == 0
             && !self.closed
@@ -541,6 +559,39 @@ pub fn color(c: vt100::Color, default: Color32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shell_loader_stops_after_first_output_or_close() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let mut terminal = Terminal::new(7, "fixture".into(), None);
+        terminal.qa_opening();
+        let frame = |terminal: &mut Terminal| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, None));
+                },
+            )
+        };
+        let loading = |output: egui::FullOutput| {
+            output.shapes.iter().any(
+                |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Opening shell"),
+            )
+        };
+        let _ = frame(&mut terminal);
+        assert!(loading(frame(&mut terminal)));
+        terminal.feed(b"", None);
+        assert!(loading(frame(&mut terminal)));
+        terminal.feed(b"ready", None);
+        assert!(!loading(frame(&mut terminal)));
+        let mut closed = Terminal::new(8, "closed".into(), None);
+        closed.qa_opening();
+        closed.close("fixture");
+        assert!(!loading(frame(&mut closed)));
+    }
     #[test]
     fn input_controls_and_application_cursors() {
         assert_eq!(key_bytes(Key::C, egui::Modifiers::CTRL, false), b"\x03");

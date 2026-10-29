@@ -125,7 +125,11 @@ impl Logs {
             cli.trim_end_matches(" 2>&1"),
             Kind::Ghost,
         );
-        let count = format!("{} / {} lines", self.visible.len(), self.lines.len());
+        let count = if self.loading && self.lines.is_empty() {
+            "awaiting output".into()
+        } else {
+            format!("{} / {} lines", self.visible.len(), self.lines.len())
+        };
         let live = if self.loading {
             "fetching"
         } else if self.live {
@@ -155,6 +159,9 @@ impl Logs {
             })
             .collect();
         let mut x = rect.width() - 16.0 - widths.iter().sum::<f32>();
+        if self.loading {
+            design::loading::indicator(ui, at(rect.min, x - 22.0, 0.0, 16.0, 30.0), colors.blue);
+        }
         for ((text, color), width) in parts.into_iter().zip(widths) {
             c::label(ui, at(rect.min, x, 0.0, width, 30.0), text, 11.0, color);
             x += width;
@@ -334,7 +341,11 @@ impl Logs {
                 ui,
                 at(rect.min, x + 74.0, action_y, 28.0, 28.0),
                 "refresh",
-                Some(Icon::Refresh),
+                if self.loading {
+                    None
+                } else {
+                    Some(Icon::Refresh)
+                },
                 "",
                 Kind::Default,
             )
@@ -344,6 +355,13 @@ impl Logs {
                 self.dirty = true;
             }
         });
+        if self.loading {
+            design::loading::indicator(
+                ui,
+                at(rect.min, x + 80.0, action_y + 6.0, 16.0, 16.0),
+                colors.blue,
+            );
+        }
         c::copy(
             ui,
             at(rect.min, x + 108.0, action_y, 72.0, 28.0),
@@ -430,8 +448,12 @@ impl Logs {
             } else {
                 self.level_counts[index - 1]
             };
-            let text = if index == 0 {
+            let text = if index == 0 && self.loading && self.lines.is_empty() {
+                "Loading".into()
+            } else if index == 0 {
                 format!("{count} lines")
+            } else if self.loading && self.lines.is_empty() {
+                format!("{label} —")
             } else {
                 format!("{label} {count}")
             };
@@ -495,6 +517,22 @@ impl Logs {
         let colors = c::colors(ui);
         if self.visible.is_empty() {
             let origin = ui.cursor().min;
+            if self.loading && self.lines.is_empty() && self.error.is_none() {
+                let rect = at(
+                    origin,
+                    16.0,
+                    20.0,
+                    ui.available_width() - 32.0,
+                    ui.available_height().min(190.0) - 28.0,
+                );
+                design::loading::panel(
+                    ui,
+                    rect,
+                    "Retrieving container logs",
+                    "Recent output will appear here",
+                );
+                return;
+            }
             c::label(
                 ui,
                 at(origin, 16.0, 20.0, ui.available_width() - 32.0, 24.0),

@@ -14,15 +14,29 @@ impl Console {
             11.0,
             c.text,
         );
-        let stale = self.metrics_error.is_some() || self.host_details_error.is_some();
+        let stale = self.metrics_error.is_some()
+            || (self.metrics.is_some() && self.host_details_error.is_some());
         let (status, color) = if stale {
-            ("Stale", design::tone(ui, RED))
+            (
+                if self.metrics.is_some() {
+                    "Stale"
+                } else {
+                    "Unavailable"
+                },
+                design::tone(ui, RED),
+            )
         } else if self.metrics.is_some() {
             ("Healthy", c.green)
         } else {
-            ("Polling", c.muted)
+            ("Syncing", c.blue)
         };
-        let badge = w::at(p, width - 74.0, 22.0, 60.0, 20.0);
+        let pending = self.metrics.is_none() && !stale;
+        let badge_width = if pending || status == "Unavailable" {
+            90.0
+        } else {
+            60.0
+        };
+        let badge = w::at(p, width - badge_width - 14.0, 22.0, badge_width, 20.0);
         d::panel(
             ui,
             badge,
@@ -30,19 +44,29 @@ impl Console {
             color.gamma_multiply(0.25),
             w::px(3.0),
         );
-        w::label(
-            ui,
-            badge.shrink2(Vec2::new(w::px(8.0), 0.0)),
-            status,
-            10.0,
-            color,
-        )
-        .on_hover_text(
-            self.metrics_error
-                .as_deref()
-                .or(self.host_details_error.as_deref())
-                .unwrap_or("Host sampling every 3 seconds"),
-        );
+        if pending {
+            design::loading::status(
+                ui,
+                badge.shrink2(Vec2::new(w::px(6.0), 0.0)),
+                status,
+                w::font(10.0),
+                c.blue,
+            );
+        } else {
+            w::label(
+                ui,
+                badge.shrink2(Vec2::new(w::px(8.0), 0.0)),
+                status,
+                10.0,
+                color,
+            )
+            .on_hover_text(
+                self.metrics_error
+                    .as_deref()
+                    .or(self.host_details_error.as_deref())
+                    .unwrap_or("Host sampling every 3 seconds"),
+            );
+        }
         let details = self.host_details.as_ref().map(|(d, _)| d);
         let subtitle = self
             .metrics
@@ -57,7 +81,14 @@ impl Console {
                         .unwrap_or_default()
                 )
             })
-            .unwrap_or_else(|| "Waiting for host telemetry…".into());
+            .unwrap_or_else(|| {
+                if self.metrics_error.is_some() {
+                    "Unable to read host metrics"
+                } else {
+                    "Collecting the first host snapshot"
+                }
+                .into()
+            });
         w::label(
             ui,
             w::at(p, 14.0, 34.0, width - 100.0, 18.0),
@@ -72,14 +103,7 @@ impl Console {
         w::panel(ui, cpu, c.recessed);
         w::panel(ui, memory, c.recessed);
         let Some(m) = &self.metrics else {
-            w::label(ui, cpu.shrink(w::px(12.0)), "CPU: waiting…", 11.0, c.muted);
-            w::label(
-                ui,
-                memory.shrink(w::px(12.0)),
-                "Memory: waiting…",
-                11.0,
-                c.muted,
-            );
+            super::loading::metrics(ui, rect, self.metrics_error.as_deref());
             return;
         };
         w::label(

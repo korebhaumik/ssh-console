@@ -3,4 +3,5 @@ use super::*;
 mod cards;
 mod dashboard;
 mod list;
+mod loading;
 mod modal;

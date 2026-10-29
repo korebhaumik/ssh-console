@@ -160,6 +160,11 @@ Set `SSH_CONSOLE_QA_SIZE=small` for the minimum
 window size. Append `-light` to a scene (for example `table-light` or
 `inspect-light`, or `logs-time-light-menu`) to check its light theme. QA fixtures are isolated from saved
 profiles and credentials.
+Loading previews: `telemetry-loading`, `processes-loading`, `security-loading`,
+`telemetry-error`, `docker-loading`, `table-loading`, `docker-refreshing`,
+`action-loading`, `inspect-loading`, `logs-loading`, `logs-refreshing`, `shell-loading`
+and `connecting`. Use `telemetry-loading-compact` with `SSH_CONSOLE_QA_SIZE=small`
+to check the compact telemetry popup. Append `-light` for the light theme.
 A normal release build contains no QA data
 or QA screenshot controls.
 

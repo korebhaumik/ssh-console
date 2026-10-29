@@ -481,7 +481,12 @@ impl Console {
         }
     }
     fn request_inspect(&mut self, id: &str) {
-        if !self.inspect.contains_key(id) && self.inspecting.insert(id.into()) {
+        if !self.inspect.contains_key(id) {
+            self.refresh_inspect(id);
+        }
+    }
+    fn refresh_inspect(&mut self, id: &str) {
+        if self.inspecting.insert(id.into()) {
             self.send(Command::Inspect(id.into()));
         }
     }

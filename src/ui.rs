@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, FontId, Frame, Response, RichText, Sense, Stro
 
 pub mod console;
 pub mod docker;
+pub mod loading;
 pub mod login;
 mod select;
 pub mod workspace;

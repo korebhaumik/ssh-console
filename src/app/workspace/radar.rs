@@ -103,6 +103,7 @@ impl Console {
         let c = w::colors(ui);
         let details = self.host_details.as_ref().map(|(d, _)| d);
         let network = details.and_then(|d| d.network.as_ref());
+        let pending = details.is_none() && self.host_details_error.is_none();
         let cw = (width - 10.0) / 2.0;
         for (i, label, color, rate, total) in [
             (
@@ -140,36 +141,44 @@ impl Console {
                 12.0,
                 color,
             );
-            w::strong(
-                ui,
-                w::at(rect.min, 10.0, 29.0, cw - 20.0, 22.0),
-                rate.map(|r| format!("{}/s", traffic_bytes(r)))
-                    .unwrap_or_else(|| {
-                        if network.is_some() {
-                            "Sampling…"
-                        } else {
-                            "Unavailable"
-                        }
-                        .into()
-                    }),
-                14.0,
-                color,
-            );
-            w::label(
-                ui,
-                w::at(rect.min, 10.0, 52.0, cw - 20.0, 18.0),
-                total
-                    .map(|n| format!("Total: {}", traffic_bytes(n as f64)))
-                    .unwrap_or_else(|| "Total: —".into()),
-                10.0,
-                c.faint,
-            );
+            if pending || (network.is_some() && rate.is_none()) {
+                design::loading::skeleton(
+                    ui,
+                    w::at(rect.min, 10.0, 33.0, (cw - 20.0) * 0.62, 15.0),
+                );
+            } else {
+                w::strong(
+                    ui,
+                    w::at(rect.min, 10.0, 29.0, cw - 20.0, 22.0),
+                    rate.map(|r| format!("{}/s", traffic_bytes(r)))
+                        .unwrap_or_else(|| "Unavailable".into()),
+                    14.0,
+                    if network.is_some() { color } else { c.muted },
+                );
+            }
+            if pending {
+                design::loading::skeleton(ui, w::at(rect.min, 10.0, 59.0, (cw - 20.0) * 0.75, 6.0));
+            } else {
+                w::label(
+                    ui,
+                    w::at(rect.min, 10.0, 52.0, cw - 20.0, 18.0),
+                    total
+                        .map(|n| format!("Total: {}", traffic_bytes(n as f64)))
+                        .unwrap_or_else(|| "Total: —".into()),
+                    10.0,
+                    c.faint,
+                );
+            }
         }
         let count = details.map(|d| d.sockets.len()).unwrap_or(0);
         w::label(
             ui,
             w::at(p, 0.0, 90.0, width - 150.0, 22.0),
-            format!("LISTENING SOCKETS ({count})"),
+            if pending {
+                "LISTENING SOCKETS".into()
+            } else {
+                format!("LISTENING SOCKETS ({count})")
+            },
             10.0,
             c.muted,
         );
@@ -186,7 +195,17 @@ impl Console {
             self.quick_exec("ss -tulnp");
         }
         let details = self.host_details.as_ref().map(|(d, _)| d);
-        if let Some(error) = details.and_then(|d| d.sockets_error.as_deref()) {
+        if pending {
+            super::loading::socket_rows(ui, p, width);
+            ui.allocate_rect(w::at(p, 0.0, 0.0, width, 260.0), egui::Sense::hover());
+            return;
+        }
+        if let Some(error) = self
+            .host_details_error
+            .as_deref()
+            .filter(|_| details.is_none())
+            .or_else(|| details.and_then(|d| d.sockets_error.as_deref()))
+        {
             w::label(
                 ui,
                 w::at(p, 10.0, 122.0, width - 20.0, 28.0),
@@ -202,7 +221,7 @@ impl Console {
                 if details.is_some() {
                     "No listening sockets reported"
                 } else {
-                    "Waiting for host snapshot…"
+                    "Host snapshot unavailable"
                 },
                 11.0,
                 c.muted,
@@ -321,14 +340,19 @@ impl Console {
                     c.muted,
                 );
             }
-        } else {
+        } else if let Some(error) = &self.host_details_error {
             w::label(
                 ui,
                 w::at(p, 0.0, 32.0, width, 24.0),
-                "Waiting for process snapshot…",
+                "Process snapshot unavailable",
                 11.0,
                 c.muted,
-            );
+            )
+            .on_hover_text(error);
+        } else {
+            super::loading::process_rows(ui, p, width);
+            ui.allocate_rect(w::at(p, 0.0, 0.0, width, 230.0), egui::Sense::hover());
+            return;
         }
         ui.allocate_rect(
             w::at(
@@ -353,7 +377,7 @@ impl Console {
         );
         let blank = |s: &str| {
             if s.is_empty() {
-                "Waiting for negotiation…".to_string()
+                String::new()
             } else {
                 s.to_string()
             }
@@ -363,15 +387,23 @@ impl Console {
             ("Host key", blank(&self.ssh_details.fingerprint)),
             (
                 "UFW",
-                details
-                    .map(|d| d.firewall.clone())
-                    .unwrap_or_else(|| "Waiting for snapshot…".into()),
+                details.map(|d| d.firewall.clone()).unwrap_or_else(|| {
+                    if self.host_details_error.is_some() {
+                        "Unavailable".into()
+                    } else {
+                        String::new()
+                    }
+                }),
             ),
             (
                 "Fail2ban",
-                details
-                    .map(|d| d.fail2ban.clone())
-                    .unwrap_or_else(|| "Waiting for snapshot…".into()),
+                details.map(|d| d.fail2ban.clone()).unwrap_or_else(|| {
+                    if self.host_details_error.is_some() {
+                        "Unavailable".into()
+                    } else {
+                        String::new()
+                    }
+                }),
             ),
         ];
         for (i, (label, value)) in rows.into_iter().enumerate() {
@@ -384,14 +416,19 @@ impl Console {
                 10.0,
                 c.faint,
             );
-            w::label(
-                ui,
-                w::at(rect.min, 10.0, 23.0, width - 20.0, 22.0),
-                &value,
-                11.0,
-                c.text,
-            )
-            .on_hover_text(&value);
+            let value_rect = w::at(rect.min, 10.0, 23.0, width - 20.0, 22.0);
+            if value.is_empty() {
+                design::loading::skeleton(
+                    ui,
+                    value_rect.shrink2(Vec2::new(0.0, w::px(7.0))).with_max_x(
+                        value_rect.left()
+                            + w::px(if label == "Host key" { 220.0 } else { 150.0 })
+                                .min(value_rect.width()),
+                    ),
+                );
+            } else {
+                w::label(ui, value_rect, &value, 11.0, c.text).on_hover_text(&value);
+            }
             if label == "Host key"
                 && !self.ssh_details.fingerprint.is_empty()
                 && ui

@@ -15,6 +15,20 @@ impl Console {
         } else {
             scene
         };
+        let scenario = scene;
+        let scene = match scene {
+            "telemetry-loading"
+            | "telemetry-loading-compact"
+            | "processes-loading"
+            | "security-loading"
+            | "telemetry-error"
+            | "shell-loading" => "workspace",
+            "docker-loading" | "docker-refreshing" | "action-loading" => "docker",
+            "table-loading" => "table",
+            "inspect-loading" => "inspect",
+            "logs-loading" | "logs-refreshing" => "logs",
+            scene => scene,
+        };
         let expanded_logs = scene == "logs-expanded";
         let scene = if expanded_logs { "logs" } else { scene };
         if scene.starts_with("login-reference") || scene == "login-appearance" {
@@ -244,6 +258,47 @@ impl Console {
             if expanded_logs {
                 self.logs.as_mut().unwrap().qa_expanded();
             }
+        }
+        match scenario {
+            "telemetry-loading"
+            | "telemetry-loading-compact"
+            | "processes-loading"
+            | "security-loading"
+            | "telemetry-error" => {
+                self.telemetry_popup = scenario == "telemetry-loading-compact";
+                self.metrics = None;
+                self.host_details = None;
+                self.cpu_history.clear();
+                self.ssh_details = SshDetails::default();
+                self.radar_tab = match scenario {
+                    "processes-loading" => workspace::RadarTab::Processes,
+                    "security-loading" => workspace::RadarTab::Security,
+                    _ => workspace::RadarTab::Network,
+                };
+                if scenario == "telemetry-error" {
+                    self.metrics_error = Some("Host metrics could not be read".into());
+                    self.host_details_error = Some("Host snapshot could not be read".into());
+                }
+            }
+            "docker-loading" | "table-loading" => self.containers = None,
+            "docker-refreshing" => self.docker_refreshing = true,
+            "action-loading" => {
+                self.actions.insert(containers[0].id.clone());
+            }
+            "inspect-loading" => {
+                self.inspect.remove(&containers[0].id);
+            }
+            "logs-loading" | "logs-refreshing" => self
+                .logs
+                .as_mut()
+                .unwrap()
+                .qa_loading(scenario == "logs-loading"),
+            "shell-loading" => {
+                self.terminals.clear();
+                self.new_terminal(None);
+                self.terminals[0].qa_opening();
+            }
+            _ => {}
         }
     }
 }

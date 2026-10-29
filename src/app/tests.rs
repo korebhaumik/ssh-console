@@ -26,6 +26,22 @@ fn all_views_render_at_supported_sizes_in_both_themes() {
         "logs-expanded-light",
         "inspect",
         "inspect-light",
+        "telemetry-loading",
+        "telemetry-loading-light",
+        "processes-loading",
+        "security-loading",
+        "telemetry-error",
+        "docker-loading",
+        "docker-loading-light",
+        "table-loading",
+        "docker-refreshing",
+        "action-loading",
+        "inspect-loading",
+        "inspect-loading-light",
+        "logs-loading",
+        "logs-loading-light",
+        "logs-refreshing",
+        "shell-loading",
     ] {
         for [w, h] in [[1280.0, 820.0], [1280.0, 660.0], [760.0, 580.0]] {
             let ctx = egui::Context::default();
@@ -1046,4 +1062,139 @@ fn login_port_steps_command_copy_and_invalid_connect_work() {
     let _ = login_click(&mut app, &ctx, size, connect.center());
     assert!(matches!(app.phase, Phase::Idle));
     assert!(app.backend.is_none());
+}
+
+#[test]
+fn pending_host_data_becomes_live_or_stale_without_false_empty_values() {
+    let ctx = egui::Context::default();
+    let mut app = Console::with_context(&ctx);
+    app.qa_scene(&ctx, "telemetry-loading");
+    let size = Vec2::new(1280.0, 800.0);
+    let text = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut output = docker_frame(&mut app, &ctx, size, vec![]);
+    for _ in 0..3 {
+        output = docker_frame(&mut app, &ctx, size, vec![]);
+    }
+    let pending = text(&output);
+    assert!(pending.contains("Collecting the first host snapshot"));
+    assert!(pending.contains("Discovering listening sockets"));
+    assert!(!pending.contains("Unavailable"));
+    assert!(!pending.contains("LISTENING SOCKETS (0)"));
+    assert!(
+        output
+            .shapes
+            .iter()
+            .any(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+    );
+    let (backend, _commands, events) = Backend::fixture(&app.runtime);
+    app.backend = Some(backend);
+    events
+        .try_send(Event::Metrics(Ok(Metrics {
+            cpu: 7.2,
+            cpus: 2,
+            hostname: "fixture-vm".into(),
+            ..Default::default()
+        })))
+        .unwrap();
+    events
+        .try_send(Event::HostDetails(Ok(Box::new(HostDetails::default()))))
+        .unwrap();
+    app.events(&ctx);
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    let live = text(&output);
+    assert!(live.contains("7.2%"));
+    assert!(live.contains("No listening sockets reported"));
+    assert!(!live.contains("Discovering listening sockets"));
+    events
+        .try_send(Event::Metrics(Err("fixture metrics failed".into())))
+        .unwrap();
+    app.events(&ctx);
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    assert!(text(&output).contains("Stale"));
+    assert!(text(&output).contains("7.2%"));
+    app.metrics = None;
+    app.host_details = None;
+    app.host_details_error = Some("fixture snapshot failed".into());
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    assert!(text(&output).contains("Unavailable"));
+    assert!(!text(&output).contains("Syncing"));
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+    );
+}
+
+#[test]
+fn container_loading_retains_real_content_on_refresh_and_inspect_remains_dismissible() {
+    let ctx = egui::Context::default();
+    let mut app = Console::with_context(&ctx);
+    app.qa_scene(&ctx, "docker");
+    let containers = app.containers.take().unwrap().unwrap();
+    let size = Vec2::new(1280.0, 800.0);
+    let mut output = docker_frame(&mut app, &ctx, size, vec![]);
+    for _ in 0..3 {
+        output = docker_frame(&mut app, &ctx, size, vec![]);
+    }
+    text_position(&output, "Discovering containers");
+    let (backend, _commands, events) = Backend::fixture(&app.runtime);
+    app.backend = Some(backend);
+    events
+        .try_send(Event::Docker(Ok(containers.to_vec())))
+        .unwrap();
+    app.events(&ctx);
+    app.docker_refreshing = true;
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    text_position(&output, "Refreshing");
+    text_position(&output, "api-service");
+    assert!(!output.shapes.iter().any(
+        |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Discovering containers")
+    ));
+    events
+        .try_send(Event::Docker(Ok(containers.to_vec())))
+        .unwrap();
+    app.events(&ctx);
+    assert!(!app.docker_refreshing);
+    app.select_container(containers[0].clone(), true);
+    for _ in 0..3 {
+        output = docker_frame(&mut app, &ctx, size, vec![]);
+    }
+    text_position(&output, "Reading configuration");
+    events
+        .try_send(Event::Inspect(
+            containers[0].id.clone(),
+            Ok(serde_json::json!({"Id":containers[0].id,"Config":{"Image":"fixture-image"}})),
+        ))
+        .unwrap();
+    app.events(&ctx);
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    let refresh = output
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Refresh" => {
+                Some(t.pos + t.galley.size() / 2.0)
+            }
+            _ => None,
+        })
+        .unwrap();
+    click_at(&mut app, &ctx, size, refresh);
+    assert!(app.inspecting.contains(&containers[0].id));
+    assert!(app.inspect.get(&containers[0].id).unwrap().is_ok());
+    output = docker_frame(&mut app, &ctx, size, vec![]);
+    text_position(&output, "Refreshing");
+    click_at(&mut app, &ctx, size, text_position(&output, "Done"));
+    assert!(app.selected_container.is_none());
 }

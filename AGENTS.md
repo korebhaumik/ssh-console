@@ -41,6 +41,9 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/ui/console.rs`: console modal colors, typography, buttons, fields and slots.
 - `src/ui/login.rs`: login canvas, fields, checkbox and gradient connect control.
 - `src/ui/workspace.rs`: terminal reference scale, typography and measured controls.
+- `src/ui/loading.rs`: prompt cursors, character-cell skeletons and console loading buffers.
+- `src/app/workspace/loading.rs`: CPU/memory/disk, socket and process placeholders.
+- `src/app/docker/loading.rs`: grid/list and resource-tile placeholders.
 - `assets/fonts/`: licensed Inter and JetBrains Mono static weights and provenance.
 - `src/terminal.rs`: vt100 state, terminal painting, keyboard/mouse input,
   selection, scrollback, and terminal replies.
@@ -100,6 +103,14 @@ prototype output, shell versions, CWDs, PTY names, latency or security claims.
 The SSH handler publishes only cipher names and verified public fingerprints;
 never retain key-exchange shared secrets. Extended host polls are supervised,
 read-only, capped at 256 KiB, and run separately from CPU/Docker polling.
+
+Use shared vector loading visuals rather than default spinners. Pending, empty,
+unavailable and stale states must remain distinct; never display zero counts as
+pending data. Skeletons occupy the real content slots, remain decorative and
+noninteractive, and use a low-cadence terminal cursor/character-cell animation
+while visible. Avoid shimmer gradients and rounded placeholder pills. Reuse the
+shared animation phase and avoid textures or unbounded caches. Keep existing
+snapshots visible during refresh and preserve dismissal/cancel actions.
 
 Keep network work off the egui thread. Preserve event-driven repaint requests,
 bounded output delivery, command timeouts, polling cadence, and task cancellation

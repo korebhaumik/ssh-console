@@ -54,18 +54,19 @@ impl Console {
                         d::SANS,
                         c.muted,
                     );
+                    let refreshing = self.docker_refreshing || self.containers.is_none();
                     if ui
-                        .add_enabled_ui(!self.docker_refreshing, |ui| {
+                        .add_enabled_ui(!refreshing, |ui| {
                             d::button(
                                 ui,
                                 at(origin, width - 96.0, 8.0, 96.0, 30.0),
                                 "docker-refresh",
-                                Some(Icon::Refresh),
-                                if self.docker_refreshing {
-                                    "Refreshing…"
+                                if refreshing {
+                                    None
                                 } else {
-                                    "Refresh"
+                                    Some(Icon::Refresh)
                                 },
+                                if refreshing { "" } else { "Refresh" },
                                 d::Button::Default,
                             )
                         })
@@ -73,6 +74,15 @@ impl Console {
                         .clicked()
                     {
                         self.refresh_docker();
+                    }
+                    if refreshing {
+                        design::loading::status(
+                            ui,
+                            at(origin, width - 86.0, 8.0, 80.0, 30.0),
+                            "Refreshing",
+                            d::font(10.0, d::MONO),
+                            c.blue,
+                        );
                     }
                     if let Some((message, error)) = self.notice.clone() {
                         ui.add_space(12.0);
@@ -92,8 +102,7 @@ impl Console {
                             return;
                         }
                         None => {
-                            ui.spinner();
-                            ui.label("Loading containers…");
+                            super::loading::dashboard(ui, left, width, viewport_width, self.table);
                             return;
                         }
                     };

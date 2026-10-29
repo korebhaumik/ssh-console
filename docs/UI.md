@@ -17,6 +17,18 @@ and gutter. The 8:4 workbench gives the terminal 835.56px and telemetry 412.44px
 The shared footer shows host, uptime/load, container count, RX/TX, connection
 status and clock; long status text truncates in compact windows.
 
+- Loading uses shell prompt markers, blinking block cursors and segmented
+  character-cell placeholders. There are no soft shimmer gradients or pill-shaped
+  placeholder bars. CPU, memory and disk retain their final card geometry while
+  loading;
+  network rates, sockets, processes and security values have matching placeholders.
+  Unknown values and counts stay distinct from genuine zero/empty/unavailable data.
+  Docker renders resource tiles and grid/list skeletons; inspect and logs use
+  recessed console buffers with prompt headers and indented placeholder rows.
+  Connection, shell opening, refresh and container actions use the same prompt
+  cursor. Existing Docker/log/inspect content remains visible during
+  refresh. Cancel, Done and shell actions remain accessible. Decorations are
+  noninteractive vectors and request repaint every 120ms only while visible.
 - Shared colors, borders, radii, spacing, hover, selected, disabled and keyboard
   focus states across fields, buttons, dropdowns, menus and dialogs.
 - Dropdowns use outlined chevrons, left-aligned options, selected checkmarks,
@@ -94,7 +106,7 @@ status and clock; long status text truncates in compact windows.
   inspect, CPU, memory, network, disclosure, playback and action glyphs. No
   raster dependency or font-symbol substitution is required for these icons.
 
-Verified with 63 passing tests, including pointer actions for list switching,
+Verified with 67 passing tests, including pointer actions for list switching,
 container-specific menus, sort/search/reset, Live/Follow and JSON expansion;
 newest-first ordering, wrap geometry, Follow pause/resume, JSON alignment;
 long-value wrapping; inspect scrolling; keyboard/disabled controls; menu/modal
@@ -107,6 +119,9 @@ Terminal tests check measured grid geometry, compact telemetry access, inline
 rename input, focused split routing for Quick Exec/Clear/report, radar switching,
 closed-shell actions, IPv6 sockets, missing tools/permissions and network resets.
 The SSH fixture checks real cipher/fingerprint events and Linux detail snapshots.
+Loading tests cover first response, real empty results, stale data after errors,
+content retained during refresh, inspect dismissal, and shell output/close. Loading
+scenes render at all supported sizes and in light and dark themes.
 Login tests check reference geometry at 1278×689, saved-host selection and secret
 reset, authentication switching, small-window scrolling, password visibility,
 port controls, command copying and invalid-connection rejection.
@@ -141,3 +156,9 @@ still needs an acceptance pass for its particular environment.
 
 The pre-polish Rust source is archived locally in
 `backups/ssh-console-before-ui-polish-2026-10-26.tar.gz`.
+
+Loading previews: [Telemetry](screenshots/telemetry-loading.png) ·
+[Docker](screenshots/docker-loading.png) ·
+[Logs](screenshots/logs-loading.png) ·
+[Inspect](screenshots/inspect-loading.png) ·
+[Compact light telemetry](screenshots/telemetry-loading-small-light.png).

@@ -194,16 +194,32 @@ impl Console {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if design::compact_button(
-                                                ui,
-                                                Icon::Refresh,
-                                                "Refresh",
-                                                Kind::Ghost,
-                                            )
-                                            .clicked()
+                                            let busy = self.inspecting.contains(&container.id);
+                                            if busy && self.inspect.contains_key(&container.id) {
+                                                let (rect, _) = ui.allocate_exact_size(
+                                                    Vec2::new(108.0, 25.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                design::loading::status(
+                                                    ui,
+                                                    rect,
+                                                    "Refreshing",
+                                                    d::font(11.0, d::MONO),
+                                                    colors.blue,
+                                                );
+                                            } else if ui
+                                                .add_enabled_ui(!busy, |ui| {
+                                                    design::compact_button(
+                                                        ui,
+                                                        Icon::Refresh,
+                                                        "Refresh",
+                                                        Kind::Ghost,
+                                                    )
+                                                })
+                                                .inner
+                                                .clicked()
                                             {
-                                                self.inspect.remove(&container.id);
-                                                self.request_inspect(&container.id);
+                                                self.refresh_inspect(&container.id);
                                             }
                                         },
                                     );
@@ -219,8 +235,16 @@ impl Console {
                                         ),
                                         Some(Err(error)) => design::message(ui, error, true),
                                         None => {
-                                            ui.spinner();
-                                            ui.label("Loading container configuration…");
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                Vec2::new(ui.available_width(), 170.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            design::loading::panel(
+                                                ui,
+                                                rect.shrink(8.0),
+                                                "Reading configuration",
+                                                "Fetching container details from the host",
+                                            );
                                         }
                                     });
                             },

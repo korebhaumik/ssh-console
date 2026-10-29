@@ -155,6 +155,15 @@ impl Logs {
         self.expanded.insert(498);
     }
 
+    #[cfg(any(test, feature = "qa"))]
+    pub fn qa_loading(&mut self, empty: bool) {
+        if empty {
+            self.receive(Ok(String::new()));
+        }
+        self.loading = true;
+        self.dirty = false;
+    }
+
     pub fn container(&self) -> &str {
         &self.container
     }
@@ -328,6 +337,45 @@ mod tests {
         )
     }
 
+    #[test]
+    fn loaders_distinguish_first_fetch_empty_output_refresh_and_failure() {
+        let ctx = egui::Context::default();
+        design::install(&ctx);
+        let mut logs = Logs::new("fixture".into());
+        logs.qa_loading(true);
+        let texts = |output: egui::FullOutput| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut output = frame(&mut logs, &ctx, vec![]);
+        for _ in 0..3 {
+            output = frame(&mut logs, &ctx, vec![]);
+        }
+        let pending = texts(output);
+        assert!(pending.contains("Retrieving container logs"));
+        assert!(!pending.contains("No log output yet"));
+        logs.receive(Ok(String::new()));
+        let empty = texts(frame(&mut logs, &ctx, vec![]));
+        assert!(empty.contains("No log output yet"));
+        assert!(!empty.contains("Retrieving container logs"));
+        logs.receive(Ok("INFO retained output".into()));
+        logs.qa_loading(false);
+        let refresh = texts(frame(&mut logs, &ctx, vec![]));
+        assert!(refresh.contains("retained output"));
+        assert!(!refresh.contains("Retrieving container logs"));
+        logs.receive(Err("fixture failure".into()));
+        assert!(!logs.loading);
+        let failed = texts(frame(&mut logs, &ctx, vec![]));
+        assert!(failed.contains("retained output"));
+        assert!(failed.contains("fixture failure"));
+    }
     #[test]
     fn collapsed_resource_events_render_the_complete_log_payload() {
         let ctx = egui::Context::default();
