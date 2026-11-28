@@ -125,19 +125,29 @@ impl Logs {
             cli.trim_end_matches(" 2>&1"),
             Kind::Ghost,
         );
+        // Totals live on the level tabs; the header only adds a filtered count.
         let count = if self.loading && self.lines.is_empty() {
-            "awaiting output".into()
+            Some("awaiting output".to_owned())
+        } else if self.visible.len() != self.lines.len() {
+            Some(format!(
+                "{} of {} shown",
+                self.visible.len(),
+                self.lines.len()
+            ))
         } else {
-            format!("{} / {} lines", self.visible.len(), self.lines.len())
+            None
         };
         let live = if self.loading {
             "fetching"
         } else if self.live {
-            "live • 3s poll"
+            "live"
         } else {
             "paused"
         };
-        let mut parts = vec![(count.as_str(), colors.text), (" • ", colors.faint)];
+        let mut parts = vec![];
+        if let Some(count) = &count {
+            parts.extend([(count.as_str(), colors.text), (" • ", colors.faint)]);
+        }
         if rect.width() >= 1000.0 {
             parts.extend([("newest first", colors.muted), (" • ", colors.faint)]);
         }
@@ -327,11 +337,16 @@ impl Logs {
             ui,
             at(rect.min, x, action_y, 68.0, 28.0),
             "live",
+            // The button names its action; the header shows the current state.
             Some(if self.live { Icon::Pause } else { Icon::Play }),
-            if self.live { "Live" } else { "Paused" },
+            if self.live { "Pause" } else { "Resume" },
             Kind::Default,
         )
-        .on_hover_text("Toggle automatic refresh every 3 seconds")
+        .on_hover_text(if self.live {
+            "Pause automatic refresh"
+        } else {
+            "Resume refreshing every 3 seconds"
+        })
         .clicked()
         {
             self.live = !self.live;
