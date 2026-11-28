@@ -40,6 +40,8 @@ struct Form {
     remember: bool,
     cache: bool,
     selected: String,
+    /// Removing a saved host deletes its credentials, so it takes a second click.
+    confirm_remove: bool,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Layout {

@@ -292,19 +292,8 @@ impl Console {
             d::SANS,
             p.muted,
         );
-        if !self.form.selected.is_empty()
-            && c::button(
-                ui,
-                at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
-                "remove-host",
-                Some(Icon::Close),
-                "Remove",
-                Kind::Ghost,
-            )
-            .on_hover_text("Remove this profile and its saved credentials")
-            .clicked()
-        {
-            self.remove_profile();
+        if !self.form.selected.is_empty() {
+            self.remove_host_control(ui, rect);
         }
         if !command_preview {
             return;

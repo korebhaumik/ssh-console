@@ -1012,6 +1012,61 @@ fn login_controls_preserve_values_and_fit_small_windows() {
 }
 
 #[test]
+fn removing_a_saved_host_requires_confirmation() {
+    // Never clicks Delete: removal writes the real credential store.
+    let ctx = egui::Context::default();
+    let mut app = Console::with_context(&ctx);
+    app.qa_scene(&ctx, "profiles");
+    let size = Vec2::new(1280.0, 820.0);
+    let frame = |app: &mut Console, events: Vec<egui::Event>| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.login(ctx),
+        )
+    };
+    let click = |pos: egui::Pos2| {
+        [true, false].map(|pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        })
+    };
+    let profiles = app.profiles.len();
+    let mut output = frame(&mut app, vec![]);
+    for _ in 0..2 {
+        output = frame(&mut app, vec![]);
+    }
+    let remove = text_position(&output, "Remove");
+    let _ = frame(&mut app, vec![egui::Event::PointerMoved(remove)]);
+    let _ = frame(&mut app, click(remove).to_vec());
+    assert!(app.form.confirm_remove);
+    let output = frame(&mut app, vec![]);
+    let _ = text_position(&output, "Delete");
+    let cancel = text_position(&output, "Cancel");
+    let _ = frame(&mut app, vec![egui::Event::PointerMoved(cancel)]);
+    let _ = frame(&mut app, click(cancel).to_vec());
+    assert!(!app.form.confirm_remove);
+    app.form.confirm_remove = true;
+    let _ = frame(
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(!app.form.confirm_remove);
+    assert_eq!(app.profiles.len(), profiles);
+}
+
+#[test]
 fn login_port_steps_command_copy_and_invalid_connect_work() {
     let ctx = egui::Context::default();
     let mut app = Console::with_context(&ctx);
