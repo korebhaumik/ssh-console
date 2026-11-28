@@ -136,43 +136,6 @@ impl Container {
         let (used, limit) = self.memory.split_once('/')?;
         Some((bytes(used)?, bytes(limit)?))
     }
-    pub fn category(&self) -> &str {
-        let image = self.image.to_lowercase();
-        for (words, label) in [
-            (
-                &["nginx", "caddy", "apache", "traefik", "envoy", "haproxy"][..],
-                "Web / Proxy",
-            ),
-            (
-                &[
-                    "postgres",
-                    "mysql",
-                    "mariadb",
-                    "mongo",
-                    "redis",
-                    "cockroach",
-                    "cassandra",
-                    "clickhouse",
-                    "memcached",
-                ],
-                "Database",
-            ),
-            (
-                &["node", "next", "react", "vue", "bun", "deno", "express"],
-                "Node / Web",
-            ),
-            (&["python", "django", "flask", "fastapi"], "Python"),
-            (&["golang"], "Go"),
-            (&["rust"], "Rust"),
-            (&["alpine", "ubuntu", "debian", "centos", "arch"], "OS Base"),
-            (&["rabbitmq", "kafka", "nats"], "Message Queue"),
-        ] {
-            if words.iter().any(|w| image.contains(w)) {
-                return label;
-            }
-        }
-        "Container"
-    }
 }
 
 #[derive(Clone, Default)]

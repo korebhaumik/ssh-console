@@ -4,6 +4,7 @@
 use super::*;
 use crate::model::DockerIssue;
 use design::docker::{self as d, at};
+use design::tui;
 
 /// Output lines kept in the card; the full text remains available on hover.
 const OUTPUT_LINES: usize = 6;
@@ -37,7 +38,7 @@ impl Console {
             icon,
             tint.gamma_multiply(0.1),
             tint.gamma_multiply(0.3),
-            10.0,
+            0.0,
         );
         d::glyph(ui, icon, Icon::Alert, 18.0, tint);
         d::label(
@@ -61,7 +62,7 @@ impl Console {
             caption(ui, at(origin, text_x, y, text_width, 14.0), "SUGGESTED FIX");
             y += 20.0;
             let strip = at(origin, text_x, y, text_width, 36.0);
-            d::panel(ui, strip, c.recessed, c.card_border, 7.0);
+            d::panel(ui, strip, c.recessed, c.card_border, 0.0);
             d::label(
                 ui,
                 at(strip.min, 12.0, 0.0, strip.width() - 52.0, 36.0),
@@ -107,7 +108,7 @@ impl Console {
                 (block.width() - 24.0).max(1.0),
             );
             let block = at(origin, text_x, y, text_width, galley.size().y + 20.0);
-            d::panel(ui, block, c.recessed, c.card_border, 7.0);
+            d::panel(ui, block, c.recessed, c.card_border, 0.0);
             ui.painter()
                 .with_clip_rect(block.shrink(1.0).intersect(ui.clip_rect()))
                 .galley(block.min + egui::vec2(12.0, 10.0), galley, c.faint);
@@ -116,28 +117,32 @@ impl Console {
             y += block.height() + 18.0;
         }
 
+        let retry_width = tui::button_width(ui, Some("⌘R"), "retry", 12.0);
         let retry = ui
             .add_enabled_ui(!self.docker_refreshing, |ui| {
-                d::button(
+                tui::button(
                     ui,
-                    at(origin, text_x, y, 96.0, 32.0),
+                    at(origin, text_x, y, retry_width, 32.0),
                     "docker-retry",
-                    Some(Icon::Refresh),
-                    "Retry",
-                    d::Button::Selected,
+                    Some("⌘R"),
+                    "retry",
+                    tui::Tone::Accent,
+                    12.0,
                 )
             })
             .inner;
         if retry.clicked() {
             self.refresh_docker();
         }
-        if d::button(
+        let shell_width = tui::button_width(ui, Some("⌘T"), "open host shell", 12.0);
+        if tui::button(
             ui,
-            at(origin, text_x + 106.0, y, 150.0, 32.0),
+            at(origin, text_x + retry_width + 8.0, y, shell_width, 32.0),
             "docker-open-shell",
-            Some(Icon::Terminal),
-            "Open host shell",
-            d::Button::Default,
+            Some("⌘T"),
+            "open host shell",
+            tui::Tone::Plain,
+            12.0,
         )
         .on_hover_text("Open a terminal on this host to investigate")
         .clicked()
@@ -151,7 +156,7 @@ impl Console {
             background,
             egui::epaint::RectShape::new(
                 card,
-                12.0,
+                0.0,
                 c.surface,
                 Stroke::new(1.0_f32, c.card_border),
                 egui::StrokeKind::Inside,

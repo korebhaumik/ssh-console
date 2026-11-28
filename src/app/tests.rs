@@ -284,7 +284,7 @@ fn list_toggle_and_row_logs_action_work_at_both_sizes() {
         for _ in 0..3 {
             output = docker_frame(&mut app, &ctx, size, vec![]);
         }
-        click_at(&mut app, &ctx, size, text_position(&output, "List"));
+        click_at(&mut app, &ctx, size, text_position(&output, "list"));
         assert!(app.table);
         for _ in 0..3 {
             let _ = docker_frame(&mut app, &ctx, size, vec![]);
@@ -491,13 +491,16 @@ fn docker_reference_grid_matches_the_supplied_logical_dimensions() {
             .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("grid-card", "7038eb8cfaa3"))))
             .unwrap();
         assert!((card.left() - 24.0).abs() < 0.5, "{card:?}");
-        // Shared workspace chrome is 13 pixels shorter than the original Docker reference.
-        assert!((card.top() - 355.0).abs() < 0.5, "{card:?}");
+        // Terminal-style cards: three 400px columns below the prompt header,
+        // titled tiles and toolbar.
+        assert!((card.top() - 351.0).abs() < 0.5, "{card:?}");
         assert!((card.width() - 400.0).abs() < 0.5, "{card:?}");
-        assert!((card.height() - 332.0).abs() < 0.5, "{card:?}");
-        let _ = text_position(&output, "1 container");
+        assert!(
+            (card.height() - super::docker::CARD_HEIGHT).abs() < 0.5,
+            "{card:?}"
+        );
+        let _ = text_position(&output, "-- 1 of 1 container --");
         let _ = text_position(&output, "67.3 MiB");
-        let _ = text_position(&output, "15.0%");
     }
 }
 
@@ -531,7 +534,7 @@ fn docker_search_shortcut_and_memory_sort_preserve_filtering() {
     );
     assert_eq!(app.query, "POSTGRES");
     let _ = text_position(&output, "database");
-    let _ = text_position(&output, "1 container");
+    let _ = text_position(&output, "-- 1 of 3 containers --");
     app.query.clear();
     app.sort = "memory".into();
     let output = docker_frame(&mut app, &ctx, size, vec![]);
@@ -541,7 +544,7 @@ fn docker_search_shortcut_and_memory_sort_preserve_filtering() {
 
 #[test]
 fn reference_grid_actions_target_the_visible_container() {
-    for action in ["Logs", "Inspect", "Shell"] {
+    for action in ["logs", "inspect", "shell"] {
         let ctx = egui::Context::default();
         let mut app = Console::with_context(&ctx);
         app.qa_scene(&ctx, "docker-reference");
@@ -551,7 +554,7 @@ fn reference_grid_actions_target_the_visible_container() {
             output = docker_frame(&mut app, &ctx, size, vec![]);
         }
         click_at(&mut app, &ctx, size, text_position(&output, action));
-        if action == "Shell" {
+        if action == "shell" {
             assert!(!app.docker_view);
             assert_eq!(
                 app.terminals.last().unwrap().container.as_deref(),
@@ -559,7 +562,7 @@ fn reference_grid_actions_target_the_visible_container() {
             );
         } else {
             assert_eq!(app.selected_container.as_ref().unwrap().id, "7038eb8cfaa3");
-            assert_eq!(app.inspect_tab, action == "Inspect");
+            assert_eq!(app.inspect_tab, action == "inspect");
         }
     }
 }
@@ -578,15 +581,15 @@ fn docker_status_segments_filter_live_data_without_losing_counts() {
     for _ in 0..3 {
         output = docker_frame(&mut app, &ctx, size, vec![]);
     }
-    click_at(&mut app, &ctx, size, text_position(&output, "Exited"));
+    click_at(&mut app, &ctx, size, text_position(&output, "exited 1"));
     assert_eq!(app.filter, "exited");
     let output = docker_frame(&mut app, &ctx, size, vec![]);
     let _ = text_position(&output, "database");
-    let _ = text_position(&output, "1 container");
-    click_at(&mut app, &ctx, size, text_position(&output, "All"));
+    let _ = text_position(&output, "-- 1 of 3 containers --");
+    click_at(&mut app, &ctx, size, text_position(&output, "all 3"));
     assert_eq!(app.filter, "all");
     let output = docker_frame(&mut app, &ctx, size, vec![]);
-    let _ = text_position(&output, "3 containers");
+    let _ = text_position(&output, "-- 3 of 3 containers --");
 }
 
 #[test]
@@ -1304,7 +1307,7 @@ fn container_loading_retains_real_content_on_refresh_and_inspect_remains_dismiss
     app.events(&ctx);
     app.docker_refreshing = true;
     output = docker_frame(&mut app, &ctx, size, vec![]);
-    text_position(&output, "Refreshing");
+    text_position(&output, "refreshing");
     text_position(&output, "api-service");
     assert!(!output.shapes.iter().any(
         |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Discovering containers")
@@ -1380,7 +1383,7 @@ fn docker_errors_explain_the_cause_and_offer_recovery() {
             if let Some(fix) = fix {
                 text_position(&output, fix);
             }
-            let retry = text_position(&output, "Retry");
+            let retry = text_position(&output, "retry");
             assert!(retry.y < size.y - 28.0, "{scene} Retry hidden at {size:?}");
             click_at(&mut app, &ctx, size, retry);
             assert!(app.docker_refreshing, "{scene} Retry did not refresh");
@@ -1389,7 +1392,7 @@ fn docker_errors_explain_the_cause_and_offer_recovery() {
                 &mut app,
                 &ctx,
                 size,
-                text_position(&output, "Open host shell"),
+                text_position(&output, "open host shell"),
             );
             assert!(!app.docker_view, "{scene} did not open a host shell");
         }

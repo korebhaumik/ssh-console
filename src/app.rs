@@ -90,6 +90,8 @@ pub struct Console {
     /// Derived from `containers` and the dashboard controls; see `DockerSummary`.
     docker_summary: Option<docker::DockerSummary>,
     docker_refreshing: bool,
+    /// When the container list last arrived, for the dashboard's "refreshed" note.
+    docker_updated: Option<std::time::Instant>,
     /// Last Docker visibility sent to the backend, which skips stats while hidden.
     docker_visible_sent: bool,
     query: String,
@@ -170,6 +172,7 @@ impl Console {
             containers: None,
             docker_summary: None,
             docker_refreshing: false,
+            docker_updated: None,
             docker_visible_sent: false,
             query: String::new(),
             filter: "all".into(),
@@ -352,6 +355,7 @@ impl Console {
         self.backdrop.clear();
         self.notice = None;
         self.docker_refreshing = false;
+        self.docker_updated = None;
         self.docker_visible_sent = false;
     }
     fn events(&mut self, ctx: &egui::Context) {
@@ -431,6 +435,7 @@ impl Console {
                 },
                 Event::Docker(result) => {
                     self.containers = Some(result.map(Into::into));
+                    self.docker_updated = Some(std::time::Instant::now());
                     self.docker_refreshing = false;
                 }
                 Event::Inspect(id, result) => {
@@ -550,6 +555,9 @@ impl Console {
         }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num2)) {
             self.docker_view = true;
+        }
+        if self.docker_view && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::R)) {
+            self.refresh_docker();
         }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::T)) {
             self.new_terminal(None);

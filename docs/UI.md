@@ -76,13 +76,15 @@ of tmux, btop and lazygit:
   unavailable data is explicit. No demo shell, PTY, CWD, latency or security
   values appear in production. The chart control toggles the deck, or opens a
   scrollable telemetry popup at compact window sizes.
-- Docker matches the reference's logical scale at 1280×800: 36px titlebar,
-  shared 39.11px navigation, 24px content margins, 86.5px summary tiles, 54px toolbar,
-  and 400×332px cards beginning at y=355 beneath the shared workspace chrome. Cards use image-copy pills,
-  recessed resource panels, memory percentages, health/port metadata and
-  bordered action buttons. Grid columns reflow from three to two to one;
-  summary tiles reflow from six to three columns on smaller windows.
-- List mode uses 64px rounded cards, with name/ID/state together, an image
+- Docker opens with the prompt line `user@host:~$ docker ps -a  # refreshed Ns ago`
+  and a `containers_` title with running/exited/image counts. Six summary tiles are
+  titled frames with a large value and a cell meter (reflowing six → three columns).
+  The toolbar reads `filter › …  [/] │ all n  running n  exited n   sort  │ grid list`.
+  Grid cards are 232px titled frames, `● name ─── running`, with aligned `id`,
+  `image`, `cpu`, `mem`, `up` and `ports` rows (cell meters for cpu and memory),
+  then `logs`, `inspect`, `shell` and `···` actions. Grid columns reflow from three
+  to two to one. ⌘R refreshes.
+- List mode uses 64px square-framed rows, with name/ID/state together, an image
   subtitle and aligned CPU, memory, status and labeled actions. Compact windows
   move the resource/action row below identity. More actions appear on hover or
   keyboard focus and are also available through the row's context menu.
