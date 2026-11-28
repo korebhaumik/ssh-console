@@ -3,7 +3,7 @@ use super::*;
 use design::{
     console as c,
     docker::{self as d, at},
-    login as l,
+    login as l, tui,
 };
 mod form;
 mod profiles;
@@ -44,30 +44,43 @@ impl Console {
                             25
                         }),
                     }
-                    .as_shape(workbench, 8.0),
+                    .as_shape(workbench, 0.0),
                 );
-                d::panel(ui, workbench, p.panel, p.border, 8.0);
+                let accent = d::Colors::new(ui.visuals().dark_mode).selected_border;
+                tui::frame(ui, workbench, p.panel, accent);
                 let left_width = if compact {
                     228.0
                 } else {
                     (width - 2.0) * 5.0 / 12.0
                 };
                 let sidebar = at(workbench.min, 1.0, 1.0, left_width, height - 2.0);
-                ui.painter().rect_filled(
-                    sidebar,
-                    egui::CornerRadius {
-                        nw: 7,
-                        sw: 7,
-                        ne: 0,
-                        se: 0,
-                    },
-                    p.sidebar,
-                );
+                ui.painter().rect_filled(sidebar, 0.0, p.sidebar);
                 ui.painter().vline(
                     sidebar.right(),
                     sidebar.y_range(),
                     Stroke::new(1.0_f32, p.border),
                 );
+                // Session title and transport facts sit in the frame's top border.
+                tui::title(
+                    ui,
+                    workbench,
+                    tui::Edge::Left,
+                    14.0,
+                    &[("new session", p.text)],
+                    tui::bold(12.0),
+                    p.canvas,
+                );
+                if !compact {
+                    tui::title(
+                        ui,
+                        workbench,
+                        tui::Edge::Right,
+                        14.0,
+                        &[("ssh-2.0 · encrypted · host keys pinned", p.faint)],
+                        tui::mono(11.0),
+                        p.canvas,
+                    );
+                }
                 c::slot(ui, sidebar, "saved-hosts", |ui| {
                     self.saved_hosts(ui, sidebar)
                 });
@@ -136,42 +149,46 @@ impl Console {
                     p.text,
                 );
                 let badge = at(rect.min, pad + 91.0, 13.0, 86.0, 22.0);
-                d::panel(
-                    ui,
-                    badge,
-                    Color32::from_rgba_unmultiplied(59, 130, 246, 25),
-                    Color32::from_rgba_unmultiplied(59, 130, 246, 64),
-                    3.0,
-                );
-                c::label(
+                tui::frame(ui, badge, Color32::TRANSPARENT, p.blue.gamma_multiply(0.45));
+                tui::text(
                     ui,
                     badge.shrink2(Vec2::new(7.0, 0.0)),
-                    "SSH • Docker",
-                    10.0,
+                    "ssh • docker",
+                    tui::mono(10.0),
                     p.blue,
+                    false,
                 );
-                let x = rect.width() - pad - 316.0;
-                if c::button(
+                let size = 12.0;
+                let widths = [
+                    tui::button_width(ui, None, "import", size),
+                    tui::button_width(ui, None, "export", size),
+                    tui::button_width(ui, None, "appearance", size),
+                ];
+                let mut x = rect.width() - pad - widths.iter().sum::<f32>() - 30.0;
+                if tui::button(
                     ui,
-                    at(rect.min, x, 11.0, 84.0, 26.0),
+                    at(rect.min, x, 11.0, widths[0], 26.0),
                     "import",
-                    Some(Icon::Import),
-                    "Import",
-                    Kind::Default,
+                    None,
+                    "import",
+                    tui::Tone::Plain,
+                    size,
                 )
                 .on_hover_text("Import host profiles from JSON")
                 .clicked()
                 {
                     self.import_profiles();
                 }
+                x += widths[0] + 6.0;
                 ui.add_enabled_ui(!self.profiles.is_empty(), |ui| {
-                    if c::button(
+                    if tui::button(
                         ui,
-                        at(rect.min, x + 92.0, 11.0, 84.0, 26.0),
+                        at(rect.min, x, 11.0, widths[1], 26.0),
                         "export",
-                        Some(Icon::Download),
-                        "Export",
-                        Kind::Default,
+                        None,
+                        "export",
+                        tui::Tone::Plain,
+                        size,
                     )
                     .on_hover_text("Export profiles without credentials")
                     .clicked()
@@ -179,20 +196,24 @@ impl Console {
                         self.export_profiles();
                     }
                 });
-                c::label(
+                x += widths[1] + 6.0;
+                tui::text(
                     ui,
-                    at(rect.min, x + 183.0, 0.0, 10.0, 48.0),
-                    "|",
-                    12.0,
+                    at(rect.min, x, 0.0, 12.0, 48.0),
+                    "│",
+                    tui::mono(12.0),
                     p.border,
+                    false,
                 );
-                let appearance = c::button(
+                x += 18.0;
+                let appearance = tui::button(
                     ui,
-                    at(rect.min, x + 200.0, 11.0, 116.0, 26.0),
+                    at(rect.min, x, 11.0, widths[2], 26.0),
                     "appearance",
-                    Some(Icon::Sliders),
-                    "Appearance",
-                    Kind::Default,
+                    None,
+                    "appearance",
+                    tui::Tone::Plain,
+                    size,
                 );
                 #[cfg(feature = "qa")]
                 ui.data_mut(|data| {
@@ -237,60 +258,62 @@ impl Console {
                 l::canvas(ui, rect);
                 ui.painter()
                     .hline(rect.x_range(), rect.top(), Stroke::new(1.0_f32, p.border));
-                c::label(
+                // tmux-style ends: a READY block, then the version line.
+                let ready = at(rect.min, 0.0, 0.0, 64.0, 32.0);
+                tui::block(ui, ready, "READY", p.border, p.text, 11.0);
+                tui::text(
                     ui,
-                    at(rect.min, 24.0, 0.0, 350.0, 32.0),
+                    at(rect.min, 76.0, 0.0, 330.0, 32.0),
                     concat!(
                         "console v",
                         env!("CARGO_PKG_VERSION"),
                         " • native SSH ready"
                     ),
-                    11.0,
+                    tui::mono(11.0),
                     p.faint,
+                    false,
                 );
-                c::trailing_label(
+                let hint = if self.form.key {
+                    "[⌘⏎] connect"
+                } else {
+                    "[⏎] connect"
+                };
+                tui::text(
                     ui,
                     at(rect.min, rect.width() - 245.0, 0.0, 221.0, 32.0),
-                    if self.form.key {
-                        "Press ⌘ Enter to connect"
-                    } else {
-                        "Press Enter to connect"
-                    },
-                    11.0,
+                    hint,
+                    tui::mono(11.0),
                     p.faint,
+                    true,
                 );
             });
     }
+    /// `connect to` over the target's name, then the equivalent `ssh` command
+    /// with user, host and port coloured like their field markers.
     fn connection_heading(&mut self, ui: &mut egui::Ui, rect: egui::Rect, command_preview: bool) {
         let p = l::colors(ui);
-        let icon = at(rect.min, 0.0, 3.0, 40.0, 40.0);
-        d::panel(
+        tui::text(
             ui,
-            icon,
-            if ui.visuals().dark_mode {
-                Color32::from_rgb(16, 25, 43)
-            } else {
-                design::palette(ui).raised
-            },
-            p.blue.gamma_multiply(0.3),
-            6.0,
+            at(rect.min, 0.0, 0.0, rect.width() - 180.0, 16.0),
+            "connect to",
+            tui::mono(11.0),
+            p.faint,
+            false,
         );
-        d::glyph(ui, icon, Icon::Server, 20.0, p.blue);
-        d::label(
+        let title = if !self.form.label.trim().is_empty() {
+            self.form.label.trim().to_owned()
+        } else if !self.form.host.trim().is_empty() {
+            self.form.host.trim().to_owned()
+        } else {
+            "new host".to_owned()
+        };
+        tui::text(
             ui,
-            at(rect.min, 52.0, 0.0, rect.width() - 130.0, 28.0),
-            "Connect to a host",
-            18.0,
-            d::SEMIBOLD,
+            at(rect.min, 0.0, 16.0, rect.width() - 180.0, 32.0),
+            &title,
+            tui::bold(22.0),
             p.text,
-        );
-        d::label(
-            ui,
-            at(rect.min, 52.0, 30.0, rect.width() - 52.0, 18.0),
-            "Your terminal, containers and telemetry. In one place.",
-            12.0,
-            d::SANS,
-            p.muted,
+            false,
         );
         if !self.form.selected.is_empty() {
             self.remove_host_control(ui, rect);
@@ -299,23 +322,48 @@ impl Console {
             return;
         }
         let strip = at(rect.min, 0.0, 62.0, rect.width(), 34.0);
-        d::panel(ui, strip, p.input, p.input_border, 3.0);
-        d::glyph(
-            ui,
-            at(strip.min, 12.0, 0.0, 14.0, 34.0),
-            Icon::Terminal,
-            12.0,
-            p.blue,
-        );
+        tui::frame(ui, strip, p.input, p.input_border);
         let command = ssh_preview(&self.form);
-        c::label(
+        let (green, blue, amber) = field_markers(ui);
+        let quoted = command.trim_start_matches("ssh ").starts_with('\'');
+        let host = if self.form.host.trim().is_empty() {
+            "hostname"
+        } else {
+            self.form.host.trim()
+        };
+        let user = if self.form.username.trim().is_empty() {
+            "root"
+        } else {
+            self.form.username.trim()
+        };
+        let port = if self.form.port.is_empty() {
+            "22"
+        } else {
+            &self.form.port
+        };
+        let target = command
+            .trim_start_matches("ssh ")
+            .rsplit_once(" -p ")
+            .map(|(target, _)| target.to_owned())
+            .unwrap_or_default();
+        let mut parts: Vec<tui::Part<'_>> = vec![("$ ", green), ("ssh ", p.text)];
+        if quoted {
+            parts.push((&target, p.text));
+        } else {
+            parts.extend([(user, blue), ("@", p.faint), (host, green)]);
+        }
+        parts.extend([(" -p ", p.muted), (port, amber)]);
+        let text_rect = at(strip.min, 12.0, 0.0, strip.width() - 52.0, 34.0);
+        tui::parts(
             ui,
-            at(strip.min, 34.0, 0.0, strip.width() - 72.0, 34.0),
-            &command,
-            12.0,
-            p.text,
-        )
-        .on_hover_text(&command);
+            text_rect.left(),
+            text_rect.center().y,
+            &parts,
+            tui::mono(13.0),
+            text_rect,
+        );
+        ui.interact(text_rect, ui.id().with("ssh-preview"), egui::Sense::hover())
+            .on_hover_text(&command);
         c::copy(
             ui,
             at(strip.min, strip.width() - 30.0, 4.0, 24.0, 26.0),
@@ -344,7 +392,14 @@ impl Console {
             input.key_pressed(egui::Key::Enter) && (!self.form.key || input.modifiers.command)
         }) && !egui::Popup::is_any_open(ctx)
             && (ctx.wants_keyboard_input() || ctx.memory(|memory| memory.focused().is_none()));
-        let clicked = l::connect(ui, rect, valid && !connecting, connecting).clicked();
+        let target = if !self.form.label.trim().is_empty() {
+            self.form.label.trim().to_owned()
+        } else if !self.form.host.trim().is_empty() {
+            self.form.host.trim().to_owned()
+        } else {
+            "host".to_owned()
+        };
+        let clicked = l::connect(ui, rect, valid && !connecting, connecting, &target).clicked();
         if clicked || (enter && valid && !connecting) {
             self.connect(ctx);
         }
@@ -389,6 +444,15 @@ fn connection_valid(form: &Form) -> bool {
         } else {
             !form.credentials.password.is_empty()
         }
+}
+/// Marker colours tying the host, user and port fields to the command preview.
+fn field_markers(ui: &egui::Ui) -> (Color32, Color32, Color32) {
+    let c = d::colors(ui);
+    (
+        c.green,
+        c.blue,
+        design::tone(ui, Color32::from_rgb(251, 191, 36)),
+    )
 }
 fn ssh_preview(form: &Form) -> String {
     // Copyable display only; the backend authenticates directly, never via a shell.

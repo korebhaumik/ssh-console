@@ -108,24 +108,6 @@ pub fn label(
 ) -> Response {
     d::label(ui, rect, text, size, d::MONO, color)
 }
-/// Single-line label whose text ends at `rect.right()`, for trailing hints and
-/// metadata that must line up with the edge of the control above them.
-pub fn trailing_label(
-    ui: &mut egui::Ui,
-    rect: egui::Rect,
-    text: &str,
-    size: f32,
-    color: Color32,
-) -> Response {
-    let width = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), d::font(size, d::MONO), color)
-        .size()
-        .x;
-    let width = (width + 1.0).min(rect.width());
-    let rect = egui::Rect::from_min_max(egui::pos2(rect.right() - width, rect.top()), rect.max);
-    label(ui, rect, text, size, color)
-}
 pub fn surface(ui: &egui::Ui, rect: egui::Rect, fill: Color32) {
     ui.painter().rect_filled(rect, 0.0, fill);
     ui.painter().hline(

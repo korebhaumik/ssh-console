@@ -64,9 +64,9 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/ui/select.rs`: shared dropdown triggers and options with native popup,
   keyboard focus, and accessibility behavior.
 - `src/ui/docker.rs`: reference colors, embedded font families and measured controls.
-- `src/ui/console.rs`: console modal colors, typography, buttons, fields, trailing
-  labels and slots.
-- `src/ui/login.rs`: login canvas, fields, checkbox and gradient connect control.
+- `src/ui/console.rs`: console modal colors, typography, buttons, fields and slots.
+- `src/ui/login.rs`: login canvas, square fields, `[x]` checkbox and gradient
+  `⏎ connect` control.
 - `src/ui/workspace.rs`: terminal reference scale, typography and measured controls.
 - `src/ui/loading.rs`: prompt cursors, character-cell skeletons and console loading buffers.
 - `src/app/workspace/loading.rs`: CPU/memory/disk, socket and process placeholders.
