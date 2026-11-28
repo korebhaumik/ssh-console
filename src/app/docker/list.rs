@@ -1,6 +1,8 @@
 //! Reference list cards, with responsive metadata and real container actions.
 use super::*;
 use design::docker::{self as d, at};
+/// Logs (69) + Inspect (83) + Shell (80) with 6px gaps, matching grid cards.
+const ACTIONS_WIDTH: f32 = 244.0;
 impl Console {
     pub(super) fn container_list(&mut self, ui: &mut egui::Ui, containers: &[&Container]) {
         let width = ui.available_width();
@@ -38,7 +40,28 @@ impl Console {
                     12.0,
                 );
                 response.context_menu(|ui| self.container_menu_contents(ui, c));
-                let resource_width = if compact { 574.0 } else { 662.0 };
+                // Columns: CPU, memory, status, ports (wide rows only; otherwise in
+                // the status tooltip), then actions with the same icons as cards.
+                let cpu_width = if compact { 64.0 } else { 80.0 };
+                let gap = if compact { 16.0 } else { 24.0 };
+                let status_width = if compact { 100.0 } else { 140.0 };
+                let ports_width = if !compact && width >= 1180.0 {
+                    120.0
+                } else {
+                    0.0
+                };
+                let resource_width = cpu_width
+                    + gap
+                    + 144.0
+                    + gap
+                    + status_width
+                    + gap
+                    + if ports_width > 0.0 {
+                        ports_width + gap
+                    } else {
+                        0.0
+                    }
+                    + ACTIONS_WIDTH;
                 let resource_x = if compact {
                     16.0
                 } else {
@@ -126,8 +149,6 @@ impl Console {
                 }
                 let y = if compact { 56.0 } else { 16.0 };
                 let resources = at(rect.min, resource_x, y, resource_width, 32.0);
-                let cpu_width = if compact { 64.0 } else { 80.0 };
-                let gap = if compact { 16.0 } else { 24.0 };
                 d::label(
                     ui,
                     at(resources.min, 0.0, 0.0, cpu_width, 15.0),
@@ -168,7 +189,6 @@ impl Console {
                 )
                 .on_hover_text(&c.memory);
                 let status_x = memory_x + 144.0 + gap;
-                let status_width = if compact { 100.0 } else { 160.0 };
                 d::label(
                     ui,
                     at(resources.min, status_x, 0.0, status_width, 15.0),
@@ -196,18 +216,48 @@ impl Console {
                         &c.ports
                     }
                 ));
+                let mut actions_x = status_x + status_width + gap;
+                if ports_width > 0.0 {
+                    let mappings = c.port_mappings();
+                    d::label(
+                        ui,
+                        at(resources.min, actions_x, 0.0, ports_width, 15.0),
+                        "PORTS",
+                        10.0,
+                        d::SANS,
+                        colors.faint,
+                    );
+                    d::label(
+                        ui,
+                        at(resources.min, actions_x, 15.0, ports_width, 17.0),
+                        match mappings.as_slice() {
+                            [] => "—".to_owned(),
+                            [one] => one.clone(),
+                            [first, rest @ ..] => format!("{first} +{}", rest.len()),
+                        },
+                        12.0,
+                        d::MONO,
+                        colors.text,
+                    )
+                    .on_hover_text(if mappings.is_empty() {
+                        "No published ports".to_owned()
+                    } else {
+                        mappings.join("\n")
+                    });
+                    actions_x += ports_width + gap;
+                }
                 let actions = at(
                     resources.min,
-                    status_x + status_width + gap,
+                    actions_x,
                     if compact { 1.0 } else { 3.0 },
-                    204.0,
+                    ACTIONS_WIDTH,
                     26.0,
                 );
                 let logs = d::button(
                     ui,
-                    at(actions.min, 0.0, 0.0, 49.0, 26.0),
+                    at(actions.min, 0.0, 0.0, 69.0, 26.0),
                     "logs",
-                    None,
+                    Some(Icon::Logs),
                     "Logs",
                     d::Button::Raised,
                 );
@@ -221,9 +271,9 @@ impl Console {
                 }
                 if d::button(
                     ui,
-                    at(actions.min, 55.0, 0.0, 63.0, 26.0),
+                    at(actions.min, 75.0, 0.0, 83.0, 26.0),
                     "inspect",
-                    None,
+                    Some(Icon::Inspect),
                     "Inspect",
                     d::Button::Raised,
                 )
@@ -233,7 +283,7 @@ impl Console {
                 }
                 if d::button(
                     ui,
-                    at(actions.min, 124.0, 0.0, 80.0, 26.0),
+                    at(actions.min, 164.0, 0.0, 80.0, 26.0),
                     "shell",
                     Some(Icon::Terminal),
                     "Shell",
