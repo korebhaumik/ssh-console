@@ -23,7 +23,13 @@ impl Console {
             | "security-loading"
             | "telemetry-error"
             | "shell-loading" => "workspace",
-            "docker-loading" | "docker-refreshing" | "action-loading" => "docker",
+            "docker-loading"
+            | "docker-refreshing"
+            | "action-loading"
+            | "docker-error-missing"
+            | "docker-error-permission"
+            | "docker-error-daemon"
+            | "docker-error-other" => "docker",
             "table-loading" => "table",
             "inspect-loading" => "inspect",
             "logs-loading" | "logs-refreshing" => "logs",
@@ -281,6 +287,18 @@ impl Console {
                 }
             }
             "docker-loading" | "table-loading" => self.containers = None,
+            "docker-error-missing" => {
+                self.containers = Some(Err("Docker is not installed on this host.".into()));
+            }
+            "docker-error-permission" => {
+                self.containers = Some(Err("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.47/containers/json\": dial unix /var/run/docker.sock: connect: permission denied".into()));
+            }
+            "docker-error-daemon" => {
+                self.containers = Some(Err("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?".into()));
+            }
+            "docker-error-other" => {
+                self.containers = Some(Err("Error response from daemon: client version 1.47 is too new. Maximum supported API version is 1.41".into()));
+            }
             "docker-refreshing" => self.docker_refreshing = true,
             "action-loading" => {
                 self.actions.insert(containers[0].id.clone());

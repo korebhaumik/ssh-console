@@ -42,6 +42,11 @@ fn all_views_render_at_supported_sizes_in_both_themes() {
         "logs-loading-light",
         "logs-refreshing",
         "shell-loading",
+        "docker-error-missing",
+        "docker-error-permission",
+        "docker-error-permission-light",
+        "docker-error-daemon",
+        "docker-error-other",
     ] {
         for [w, h] in [[1280.0, 820.0], [1280.0, 660.0], [760.0, 580.0]] {
             let ctx = egui::Context::default();
@@ -1197,4 +1202,53 @@ fn container_loading_retains_real_content_on_refresh_and_inspect_remains_dismiss
     text_position(&output, "Refreshing");
     click_at(&mut app, &ctx, size, text_position(&output, "Done"));
     assert!(app.selected_container.is_none());
+}
+
+#[test]
+fn docker_errors_explain_the_cause_and_offer_recovery() {
+    for (scene, title, fix) in [
+        (
+            "docker-error-missing",
+            "Docker isn't installed on this host",
+            None,
+        ),
+        (
+            "docker-error-permission",
+            "No permission to use Docker",
+            Some("$ sudo usermod -aG docker $USER"),
+        ),
+        (
+            "docker-error-daemon",
+            "The Docker daemon isn't running",
+            Some("$ sudo systemctl start docker"),
+        ),
+        ("docker-error-other", "Containers couldn't be loaded", None),
+    ] {
+        for size in [Vec2::new(1280.0, 820.0), Vec2::new(760.0, 580.0)] {
+            let ctx = egui::Context::default();
+            let mut app = Console::with_context(&ctx);
+            app.qa_scene(&ctx, scene);
+            let mut output = docker_frame(&mut app, &ctx, size, vec![]);
+            for _ in 0..3 {
+                output = docker_frame(&mut app, &ctx, size, vec![]);
+            }
+            let heading = text_position(&output, title);
+            assert!(heading.x < size.x && heading.y < size.y, "{scene} {size:?}");
+            if let Some(fix) = fix {
+                text_position(&output, fix);
+            }
+            let retry = text_position(&output, "Retry");
+            assert!(retry.y < size.y - 28.0, "{scene} Retry hidden at {size:?}");
+            click_at(&mut app, &ctx, size, retry);
+            assert!(app.docker_refreshing, "{scene} Retry did not refresh");
+            output = docker_frame(&mut app, &ctx, size, vec![]);
+            click_at(
+                &mut app,
+                &ctx,
+                size,
+                text_position(&output, "Open host shell"),
+            );
+            assert!(!app.docker_view, "{scene} did not open a host shell");
+        }
+    }
 }

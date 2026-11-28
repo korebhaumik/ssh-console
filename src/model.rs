@@ -348,6 +348,76 @@ pub fn uptime(n: u64) -> String {
     }
 }
 
+/// Why the container list could not be read, so the dashboard can explain the
+/// cause and suggest a next step instead of echoing raw remote output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockerIssue {
+    NotInstalled,
+    PermissionDenied,
+    DaemonUnavailable,
+    TimedOut,
+    Other,
+}
+
+impl DockerIssue {
+    /// Classifies a Docker listing error from its (already bounded) message.
+    pub fn classify(error: &str) -> Self {
+        let error = error.to_ascii_lowercase();
+        let has = |needle: &str| error.contains(needle);
+        if has("not installed") || has("command not found") || has("docker: not found") {
+            Self::NotInstalled
+        } else if has("permission denied") && (has("docker.sock") || has("docker daemon socket")) {
+            Self::PermissionDenied
+        } else if has("cannot connect to the docker daemon") || has("is the docker daemon running")
+        {
+            Self::DaemonUnavailable
+        } else if has("timed out") {
+            Self::TimedOut
+        } else {
+            Self::Other
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::NotInstalled => "Docker isn't installed on this host",
+            Self::PermissionDenied => "No permission to use Docker",
+            Self::DaemonUnavailable => "The Docker daemon isn't running",
+            Self::TimedOut => "Docker didn't respond in time",
+            Self::Other => "Containers couldn't be loaded",
+        }
+    }
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::NotInstalled => {
+                "The docker command wasn't found on this host's PATH. Install Docker Engine for this distribution, then retry."
+            }
+            Self::PermissionDenied => {
+                "Your SSH user can't open the Docker socket. Add it to the docker group, then reconnect."
+            }
+            Self::DaemonUnavailable => {
+                "The docker CLI is present, but it couldn't reach the daemon. Start the service, then retry."
+            }
+            Self::TimedOut => {
+                "The host is reachable, but docker ps took too long. The daemon may be busy or hung."
+            }
+            Self::Other => "Docker returned an error while listing containers.",
+        }
+    }
+    /// A command the user can run in a host shell to resolve the issue, if one applies.
+    pub fn fix(self) -> Option<&'static str> {
+        match self {
+            Self::PermissionDenied => Some("sudo usermod -aG docker $USER"),
+            Self::DaemonUnavailable => Some("sudo systemctl start docker"),
+            Self::TimedOut => Some("sudo systemctl status docker"),
+            Self::NotInstalled | Self::Other => None,
+        }
+    }
+    /// Whether the raw remote output adds information beyond the title and summary.
+    pub fn shows_output(self) -> bool {
+        self != Self::NotInstalled
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,5 +491,40 @@ mod tests {
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].cpu, "4.2%");
         assert!(c[0].running());
+    }
+    #[test]
+    fn docker_errors_are_classified_by_cause() {
+        let cases = [
+            (
+                "Docker is not installed on this host.",
+                DockerIssue::NotInstalled,
+            ),
+            (
+                "bash: line 1: docker: command not found",
+                DockerIssue::NotInstalled,
+            ),
+            (
+                "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock",
+                DockerIssue::PermissionDenied,
+            ),
+            (
+                "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+                DockerIssue::DaemonUnavailable,
+            ),
+            (
+                "Remote command timed out: deadline has elapsed",
+                DockerIssue::TimedOut,
+            ),
+            (
+                "Error response from daemon: unexpected EOF",
+                DockerIssue::Other,
+            ),
+            ("permission denied: /etc/shadow", DockerIssue::Other),
+        ];
+        for (error, issue) in cases {
+            assert_eq!(DockerIssue::classify(error), issue, "{error}");
+        }
+        assert!(DockerIssue::Other.fix().is_none());
+        assert!(!DockerIssue::NotInstalled.shows_output());
     }
 }

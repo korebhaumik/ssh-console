@@ -95,18 +95,18 @@ impl Console {
                 {
                     self.docker_view = false;
                 }
-                let count = self
-                    .containers
-                    .as_ref()
-                    .and_then(|r| r.as_ref().ok())
-                    .map(|c| c.len().to_string())
-                    .unwrap_or_else(|| "—".into());
+                // "—" means pending; an unavailable Docker shows no count at all.
+                let label = match &self.containers {
+                    Some(Ok(list)) => format!("Docker {}", list.len()),
+                    Some(Err(_)) => "Docker".into(),
+                    None => "Docker —".into(),
+                };
                 if w::button(
                     ui,
                     w::at(p, x + 130.0, 9.0, 100.0, 26.0),
                     "docker",
                     Some(Icon::Container),
-                    &format!("Docker {count}"),
+                    &label,
                     if self.docker_view {
                         Kind::Selected
                     } else {

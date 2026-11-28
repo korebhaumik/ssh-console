@@ -52,6 +52,7 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/app/docker/dashboard.rs`: reference overview, summary tiles, filters and grid.
 - `src/app/docker/cards.rs`: measured container cards, image copy and action menus.
 - `src/app/docker/list.rs`: responsive list cards and shared action-menu contents.
+- `src/app/docker/unavailable.rs`: classified Docker errors with fixes and recovery actions.
 - `src/app/inspect.rs`: configuration sections, environment search, and JSON view.
 - `src/app/fixtures.rs`: synthetic scenes, compiled only for tests or `qa`.
 - `src/app/tests.rs`: headless UI interaction and layout regression tests.
