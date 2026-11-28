@@ -92,17 +92,36 @@ impl Console {
             {
                 self.form.key = key;
                 self.form.reveal = false;
+                self.form.reveal_key = false;
             }
         }
         let mut bottom = 247.0;
         if self.form.key {
             c::label(
                 ui,
-                at(origin, 0.0, 213.0, width - 100.0, 24.0),
+                at(origin, 0.0, 213.0, width - 184.0, 24.0),
                 "OpenSSH or PEM private key",
                 11.0,
                 p.muted,
             );
+            let reveal_key = self.form.reveal_key;
+            if c::button(
+                ui,
+                at(origin, width - 176.0, 213.0, 76.0, 24.0),
+                "reveal-key",
+                Some(if reveal_key { Icon::EyeOff } else { Icon::Eye }),
+                if reveal_key { "Hide" } else { "Show" },
+                Kind::Ghost,
+            )
+            .on_hover_text(if reveal_key {
+                "Mask the private key"
+            } else {
+                "Preview the private key"
+            })
+            .clicked()
+            {
+                self.form.reveal_key = !reveal_key;
+            }
             if c::button(
                 ui,
                 at(origin, width - 94.0, 213.0, 94.0, 24.0),
@@ -137,6 +156,7 @@ impl Console {
                                 .font(c::font(11.0))
                                 .frame(false)
                                 .margin(egui::vec2(11.0, 8.0))
+                                .password(!self.form.reveal_key)
                                 .hint_text("-----BEGIN OPENSSH PRIVATE KEY-----\n…"),
                         );
                     });
