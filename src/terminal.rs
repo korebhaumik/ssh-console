@@ -323,15 +323,22 @@ impl Terminal {
         let selection = self
             .selection
             .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
+        // Text is painted as runs of same-style ASCII cells: one galley per run
+        // instead of one per cell. The font is monospace and `cell_width` is its
+        // advance, so ASCII runs stay on the grid. Other characters (wide, box
+        // drawing, fallback glyphs) are still placed cell by cell.
+        let mut run = Run::default();
         for row in 0..rows {
+            let y = inner.min.y + row as f32 * cell_height;
             for col in 0..cols {
                 let Some(cell) = screen.cell(row, col) else {
+                    run.flush(&painter, &font);
                     continue;
                 };
                 if cell.is_wide_continuation() {
                     continue;
                 }
-                let pos = inner.min + Vec2::new(col as f32 * cell_width, row as f32 * cell_height);
+                let pos = Pos2::new(inner.min.x + col as f32 * cell_width, y);
                 let cell_rect = Rect::from_min_size(
                     pos,
                     Vec2::new(
@@ -354,31 +361,28 @@ impl Terminal {
                         Color32::from_rgba_unmultiplied(76, 115, 236, 95),
                     );
                 }
-                if cell.has_contents() {
-                    painter.text(
-                        pos,
-                        egui::Align2::LEFT_TOP,
-                        cell.contents(),
-                        font.clone(),
-                        foreground,
+                // Written spaces and never-written cells are both blank.
+                let contents = match cell.contents() {
+                    " " => "",
+                    contents => contents,
+                };
+                if cell.has_contents() && cell.underline() {
+                    painter.line_segment(
+                        [cell_rect.left_bottom(), cell_rect.right_bottom()],
+                        Stroke::new(1.0_f32, foreground),
                     );
-                    if cell.bold() {
-                        painter.text(
-                            pos + Vec2::new(0.4, 0.0),
-                            egui::Align2::LEFT_TOP,
-                            cell.contents(),
-                            font.clone(),
-                            foreground,
-                        );
-                    }
-                    if cell.underline() {
-                        painter.line_segment(
-                            [cell_rect.left_bottom(), cell_rect.right_bottom()],
-                            Stroke::new(1.0_f32, foreground),
-                        );
-                    }
+                }
+                let ascii = !cell.is_wide()
+                    && (contents.is_empty()
+                        || (contents.len() == 1 && contents.as_bytes()[0].is_ascii_graphic()));
+                if ascii {
+                    run.push(pos, contents, foreground, cell.bold(), &painter, &font);
+                } else {
+                    run.flush(&painter, &font);
+                    paint_text(&painter, pos, contents, &font, foreground, cell.bold());
                 }
             }
+            run.flush(&painter, &font);
         }
         if response.has_focus()
             && (!self.opened || self.received_output)
@@ -403,6 +407,72 @@ impl Terminal {
                 Color32::from_rgb(76, 115, 236),
             );
         }
+    }
+}
+
+/// A horizontal run of same-style ASCII cells painted as one galley.
+#[derive(Default)]
+struct Run {
+    start: Pos2,
+    text: String,
+    color: Color32,
+    bold: bool,
+}
+impl Run {
+    /// Appends one cell (empty cells are spaces), flushing first on a style change.
+    fn push(
+        &mut self,
+        pos: Pos2,
+        contents: &str,
+        color: Color32,
+        bold: bool,
+        painter: &egui::Painter,
+        font: &FontId,
+    ) {
+        if contents.is_empty() {
+            // Blank cells only extend a run in progress; leading blanks paint nothing.
+            if !self.text.is_empty() {
+                self.text.push(' ');
+            }
+            return;
+        }
+        if !self.text.is_empty() && (self.color != color || self.bold != bold) {
+            self.flush(painter, font);
+        }
+        if self.text.is_empty() {
+            (self.start, self.color, self.bold) = (pos, color, bold);
+        }
+        self.text.push_str(contents);
+    }
+    fn flush(&mut self, painter: &egui::Painter, font: &FontId) {
+        let text = self.text.trim_end();
+        if !text.is_empty() {
+            paint_text(painter, self.start, text, font, self.color, self.bold);
+        }
+        self.text.clear();
+    }
+}
+
+fn paint_text(
+    painter: &egui::Painter,
+    pos: Pos2,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    bold: bool,
+) {
+    if text.is_empty() {
+        return;
+    }
+    painter.text(pos, egui::Align2::LEFT_TOP, text, font.clone(), color);
+    if bold {
+        painter.text(
+            pos + Vec2::new(0.4, 0.0),
+            egui::Align2::LEFT_TOP,
+            text,
+            font.clone(),
+            color,
+        );
     }
 }
 
@@ -591,6 +661,39 @@ mod tests {
         closed.qa_opening();
         closed.close("fixture");
         assert!(!loading(frame(&mut closed)));
+    }
+    #[test]
+    fn text_paints_as_style_runs_on_the_cell_grid() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let mut terminal = Terminal::new(9, "runs".into(), None);
+        terminal.feed(
+            b"hello world\r\n\x1b[31mred\x1b[0m plain \xe7\x95\x8c!",
+            None,
+        );
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, None));
+            },
+        );
+        let texts: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_owned())),
+                _ => None,
+            })
+            .collect();
+        let labels: Vec<_> = texts.iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(labels, ["hello world", "red", "plain", "界", "!"]);
+        // "plain" starts four cells after "red"; "!" follows the two-cell "界".
+        let cell = (texts[2].0 - texts[1].0) / 4.0;
+        assert!(cell > 0.0);
+        assert!((texts[4].0 - texts[3].0 - 2.0 * cell).abs() < 0.01);
     }
     #[test]
     fn input_controls_and_application_cursors() {
