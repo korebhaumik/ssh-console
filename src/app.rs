@@ -83,6 +83,8 @@ pub struct Console {
     metrics_error: Option<String>,
     cpu_history: VecDeque<f64>,
     containers: Option<Result<Arc<[Container]>, String>>,
+    /// Derived from `containers` and the dashboard controls; see `DockerSummary`.
+    docker_summary: Option<docker::DockerSummary>,
     docker_refreshing: bool,
     query: String,
     filter: String,
@@ -159,6 +161,7 @@ impl Console {
             metrics_error: None,
             cpu_history: VecDeque::new(),
             containers: None,
+            docker_summary: None,
             docker_refreshing: false,
             query: String::new(),
             filter: "all".into(),
@@ -330,6 +333,7 @@ impl Console {
         self.ssh_details = SshDetails::default();
         self.metrics_error = None;
         self.containers = None;
+        self.docker_summary = None;
         self.cpu_history.clear();
         self.inspect.clear();
         self.inspecting.clear();

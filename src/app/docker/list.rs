@@ -22,6 +22,10 @@ impl Console {
                         ),
                     )
                 });
+                // Off-screen rows keep their height and accessible label only.
+                if !ui.is_rect_visible(rect) {
+                    return;
+                }
                 d::panel(
                     ui,
                     rect,
