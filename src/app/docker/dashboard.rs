@@ -98,7 +98,8 @@ impl Console {
                     let list = match self.containers.clone() {
                         Some(Ok(list)) => list,
                         Some(Err(error)) => {
-                            design::message(ui, &error, true);
+                            ui.add_space(20.0);
+                            self.docker_unavailable(ui, left, width, &error);
                             return;
                         }
                         None => {

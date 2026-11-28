@@ -167,6 +167,8 @@ Loading previews: `telemetry-loading`, `processes-loading`, `security-loading`,
 `action-loading`, `inspect-loading`, `logs-loading`, `logs-refreshing`, `shell-loading`
 and `connecting`. Use `telemetry-loading-compact` with `SSH_CONSOLE_QA_SIZE=small`
 to check the compact telemetry popup. Append `-light` for the light theme.
+Docker error states: `docker-error-missing`, `docker-error-permission`,
+`docker-error-daemon` and `docker-error-other`.
 A normal release build contains no QA data
 or QA screenshot controls.
 

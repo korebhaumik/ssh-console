@@ -271,10 +271,12 @@ async fn docker(session: &Session) -> Result<Vec<Container>> {
     );
     let ps = ps?;
     if ps.code != 0 {
-        let error = if ps.stderr.is_empty() {
+        let error = if !ps.stderr.trim().is_empty() {
+            ps.stderr
+        } else if !ps.out.trim().is_empty() {
             ps.out
         } else {
-            ps.stderr
+            format!("docker ps exited with status {}", ps.code)
         };
         if error.contains("not found") {
             bail!("Docker is not installed on this host.");
