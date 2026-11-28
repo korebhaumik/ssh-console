@@ -348,12 +348,9 @@ pub enum Icon {
     Check,
     Alert,
     Folder,
-    Logs,
     Inspect,
     Network,
     Stop,
-    Pause,
-    Play,
     ChevronRight,
     ChevronDown,
     ChevronUp,
@@ -694,23 +691,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(12.0, 17.0), (21.0, 17.0)]);
             p.circle_stroke(at(9.0, 17.0), 3.0 * s, stroke);
         }
-        Icon::Logs => {
-            line(&[
-                (14.0, 2.0),
-                (5.0, 2.0),
-                (4.0, 3.0),
-                (4.0, 21.0),
-                (5.0, 22.0),
-                (19.0, 22.0),
-                (20.0, 21.0),
-                (20.0, 8.0),
-                (14.0, 2.0),
-            ]);
-            line(&[(14.0, 2.0), (14.0, 8.0), (20.0, 8.0)]);
-            line(&[(8.0, 13.0), (16.0, 13.0)]);
-            line(&[(8.0, 17.0), (16.0, 17.0)]);
-            line(&[(8.0, 9.0), (9.0, 9.0)]);
-        }
         Icon::Inspect => {
             line(&[(7.0, 3.0), (3.0, 3.0), (3.0, 9.0)]);
             line(&[(17.0, 3.0), (21.0, 3.0), (21.0, 9.0)]);
@@ -738,11 +718,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
                 egui::StrokeKind::Inside,
             );
         }
-        Icon::Pause => {
-            line(&[(8.0, 5.0), (8.0, 19.0)]);
-            line(&[(16.0, 5.0), (16.0, 19.0)]);
-        }
-        Icon::Play => line(&[(7.0, 4.0), (20.0, 12.0), (7.0, 20.0), (7.0, 4.0)]),
         Icon::ChevronRight => line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)]),
         Icon::ChevronDown => line(&[(5.0, 9.0), (12.0, 16.0), (19.0, 9.0)]),
         Icon::ChevronUp => line(&[(5.0, 15.0), (12.0, 8.0), (19.0, 15.0)]),

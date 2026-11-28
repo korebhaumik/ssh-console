@@ -76,6 +76,11 @@ of tmux, btop and lazygit:
   unavailable data is explicit. No demo shell, PTY, CWD, latency or security
   values appear in production. The chart control toggles the deck, or opens a
   scrollable telemetry popup at compact window sizes.
+- The container modal is a square frame: `● name  repo:tag · id` with inverse
+  `logs`/`inspect` tabs, `open shell` and `[esc] close`. The logs request reads as
+  its shell pipeline (`$ docker logs --tail 500 -t name | grep -i "query"`), level
+  filters are coloured inverse tabs, and a `less`-style footer shows
+  `-- FOLLOW --`, `-- LIVE --` or `-- PAUSED --` with the visible/total count.
 - Docker opens with the prompt line `user@host:~$ docker ps -a  # refreshed Ns ago`
   and a `containers_` title with running/exited/image counts. Six summary tiles are
   titled frames with a large value and a cell meter (reflowing six → three columns).

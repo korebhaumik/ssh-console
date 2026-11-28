@@ -203,6 +203,16 @@ impl Logs {
         self.dirty = false;
     }
 
+    /// Footer status for the modal's `less`-style line: a mode block
+    /// (`FOLLOW`, `LIVE` or `PAUSED`) and the visible/total line count.
+    pub fn status_line(&self) -> (&'static str, String) {
+        let mode = match (self.live, self.autoscroll) {
+            (false, _) => "PAUSED",
+            (true, true) => "FOLLOW",
+            (true, false) => "LIVE",
+        };
+        (mode, format!("{}/{}", self.visible.len(), self.lines.len()))
+    }
     pub fn container(&self) -> &str {
         &self.container
     }
@@ -773,12 +783,12 @@ mod tests {
                 );
             }
         };
-        click(&mut logs, text_pos(&output, "Pause"));
+        click(&mut logs, text_pos(&output, "pause"));
         assert!(!logs.live);
         let output = run(&mut logs, vec![]);
-        let _ = text_pos(&output, "Resume");
+        let _ = text_pos(&output, "resume");
         let _ = text_pos(&output, "paused");
-        click(&mut logs, text_pos(&output, "Follow"));
+        click(&mut logs, text_pos(&output, "follow"));
         assert!(logs.autoscroll);
         let rect = ctx
             .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("log-expand", 0_usize))))

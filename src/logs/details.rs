@@ -8,7 +8,7 @@ pub(super) fn show(ui: &mut egui::Ui, value: &Value) {
     let response = egui::Frame::new()
         .fill(colors.details)
         .stroke(egui::Stroke::new(1.0_f32, colors.border))
-        .corner_radius(3.0)
+        .corner_radius(0.0)
         .inner_margin(0.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

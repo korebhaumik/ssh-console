@@ -3,6 +3,7 @@ use super::*;
 use crate::ui::{
     console as c,
     docker::{self as d, at},
+    tui,
 };
 impl Logs {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
@@ -65,62 +66,59 @@ impl Logs {
             });
         });
     }
+    /// The request as the shell pipeline it is: `$ docker logs --tail 500 -t name
+    /// | grep -i "query"`. Filters show up in the command, so what is on screen
+    /// always matches what was asked for.
     fn command_strip(&self, ui: &mut egui::Ui, rect: egui::Rect) {
         let colors = c::colors(ui);
-        d::glyph(
-            ui,
-            at(rect.min, 16.0, 0.0, 14.0, 30.0),
-            Icon::Terminal,
-            12.0,
-            colors.blue,
-        );
-        let command = format!(
-            "docker logs --tail {} {}",
-            self.options.tail, self.container
-        );
-        let command_width = ui
-            .painter()
-            .layout_no_wrap(command.clone(), c::font(11.0), colors.text)
-            .size()
-            .x;
+        let accent = d::colors(ui).selected_text;
+        let amber = design::tone(ui, Color32::from_rgb(251, 191, 36));
+        let tail = format!(" --tail {}", self.options.tail);
+        let since = (!self.options.since.trim().is_empty())
+            .then(|| format!(" --since {}", self.options.since.trim()));
+        let until = (!self.options.until.trim().is_empty())
+            .then(|| format!(" --until {}", self.options.until.trim()));
+        let name = format!(" {}", self.container);
+        let grep = (!self.query.is_empty()).then(|| format!(" | grep -i \"{}\"", self.query));
+        let mut parts: Vec<tui::Part<'_>> = vec![
+            ("$ ", colors.green),
+            ("docker logs", colors.text),
+            (&tail, accent),
+        ];
+        if self.options.timestamps {
+            parts.push((" -t", accent));
+        }
+        if let Some(since) = &since {
+            parts.push((since, colors.muted));
+        }
+        if let Some(until) = &until {
+            parts.push((until, colors.muted));
+        }
+        parts.push((&name, colors.text));
+        if let Some(grep) = &grep {
+            parts.push((grep, amber));
+        }
         let status_width = if rect.width() < 1000.0 { 248.0 } else { 320.0 };
         let available = (rect.width() - status_width - 72.0).max(80.0);
-        let prefix_width = ui
-            .painter()
-            .layout_no_wrap("docker logs ".into(), c::font(11.0), colors.text)
-            .size()
-            .x;
-        c::label(
+        let clip = at(rect.min, 16.0, 0.0, available, rect.height());
+        let width = tui::parts(
             ui,
-            at(rect.min, 38.0, 0.0, prefix_width.min(available), 30.0),
-            "docker logs",
-            11.0,
-            colors.text,
-        );
-        c::label(
-            ui,
-            at(
-                rect.min,
-                38.0 + prefix_width,
-                0.0,
-                (command_width.min(available) - prefix_width).max(0.0),
-                30.0,
-            ),
-            format!("--tail {} {}", self.options.tail, self.container),
-            11.0,
-            colors.muted,
+            rect.left() + 16.0,
+            rect.center().y,
+            &parts,
+            tui::mono(12.0),
+            clip,
         )
-        .on_hover_text(&command);
-        let cli = crate::model::logs_command(&self.container, &self.options).unwrap_or(command);
+        .min(available);
+        let cli = crate::model::logs_command(&self.container, &self.options).unwrap_or_else(|_| {
+            format!(
+                "docker logs --tail {} {}",
+                self.options.tail, self.container
+            )
+        });
         c::copy(
             ui,
-            at(
-                rect.min,
-                42.0 + command_width.min(available),
-                4.0,
-                22.0,
-                22.0,
-            ),
+            at(rect.min, 22.0 + width, 4.0, 22.0, 22.0),
             "",
             cli.trim_end_matches(" 2>&1"),
             Kind::Ghost,
@@ -182,7 +180,7 @@ impl Logs {
         let colors = c::colors(ui);
         let y = if compact { 44.0 } else { 8.0 };
         let search = at(rect.min, 16.0, 8.0, 256.0, 26.0);
-        d::panel(ui, search, colors.viewport, colors.button_border, 3.0);
+        d::panel(ui, search, colors.viewport, colors.button_border, 0.0);
         let response = c::slot(
             ui,
             search.shrink2(egui::vec2(12.0, 1.0)),
@@ -332,15 +330,28 @@ impl Logs {
         #[cfg(feature = "qa")]
         ui.data_mut(|data| data.insert_temp(egui::Id::new("qa-log-options"), options.rect));
         let action_y = 8.0;
-        let x = rect.width() - 228.0;
-        if c::button(
+        // Right-aligned: `pause` `refresh` `copy` `save`, widths from their labels.
+        let size = 12.0;
+        let live_label = if self.live { "pause" } else { "resume" };
+        let widths = [
+            tui::button_width(ui, None, "resume", size),
+            tui::button_width(ui, None, "refresh", size),
+            tui::button_width(ui, None, "copy", size) + 18.0,
+            tui::button_width(ui, None, "save", size),
+        ];
+        let mut x = rect.width() - 16.0 - widths.iter().sum::<f32>() - 18.0;
+        if tui::button(
             ui,
-            at(rect.min, x, action_y, 68.0, 28.0),
+            at(rect.min, x, action_y, widths[0], 28.0),
             "live",
-            // The button names its action; the header shows the current state.
-            Some(if self.live { Icon::Pause } else { Icon::Play }),
-            if self.live { "Pause" } else { "Resume" },
-            Kind::Default,
+            None,
+            live_label,
+            if self.live {
+                tui::Tone::Plain
+            } else {
+                tui::Tone::Accent
+            },
+            size,
         )
         .on_hover_text(if self.live {
             "Pause automatic refresh"
@@ -351,18 +362,16 @@ impl Logs {
         {
             self.live = !self.live;
         }
+        x += widths[0] + 6.0;
         ui.add_enabled_ui(!self.loading, |ui| {
-            if c::button(
+            if tui::button(
                 ui,
-                at(rect.min, x + 74.0, action_y, 28.0, 28.0),
+                at(rect.min, x, action_y, widths[1], 28.0),
                 "refresh",
-                if self.loading {
-                    None
-                } else {
-                    Some(Icon::Refresh)
-                },
-                "",
-                Kind::Default,
+                None,
+                if self.loading { "" } else { "refresh" },
+                tui::Tone::Plain,
+                size,
             )
             .on_hover_text("Refresh logs now")
             .clicked()
@@ -373,24 +382,33 @@ impl Logs {
         if self.loading {
             design::loading::indicator(
                 ui,
-                at(rect.min, x + 80.0, action_y + 6.0, 16.0, 16.0),
+                at(
+                    rect.min,
+                    x + widths[1] / 2.0 - 8.0,
+                    action_y + 6.0,
+                    16.0,
+                    16.0,
+                ),
                 colors.blue,
             );
         }
+        x += widths[1] + 6.0;
         c::copy(
             ui,
-            at(rect.min, x + 108.0, action_y, 72.0, 28.0),
-            "Copy",
+            at(rect.min, x, action_y, widths[2], 28.0),
+            "copy",
             &self.text,
             Kind::Default,
         );
-        if c::button(
+        x += widths[2] + 6.0;
+        if tui::button(
             ui,
-            at(rect.min, x + 186.0, action_y, 28.0, 28.0),
+            at(rect.min, x, action_y, widths[3], 28.0),
             "export",
-            Some(Icon::Download),
-            "",
-            Kind::Default,
+            None,
+            "save",
+            tui::Tone::Plain,
+            size,
         )
         .on_hover_text("Export original log output")
         .clicked()
@@ -449,15 +467,18 @@ impl Logs {
             },
         );
     }
+    /// Level filters as inverse-video tabs (`all 30  error 0  warn 5 …`) and the
+    /// follow toggle.
     fn severity_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let colors = c::colors(ui);
         let mut x = 16.0;
+        let pending = self.loading && self.lines.is_empty();
         for (index, (level, label)) in [
-            ("all", "lines"),
-            ("error", "Errors"),
-            ("warn", "Warnings"),
-            ("info", "Info"),
-            ("debug", "Debug"),
+            ("all", "all"),
+            ("error", "error"),
+            ("warn", "warn"),
+            ("info", "info"),
+            ("debug", "debug"),
         ]
         .into_iter()
         .enumerate()
@@ -467,63 +488,49 @@ impl Logs {
             } else {
                 self.level_counts[index - 1]
             };
-            let text = if index == 0 && self.loading && self.lines.is_empty() {
-                "Loading".into()
-            } else if index == 0 {
-                format!("{count} lines")
-            } else if self.loading && self.lines.is_empty() {
+            let text = if pending {
                 format!("{label} —")
             } else {
                 format!("{label} {count}")
             };
-            let color = if index == 0 {
+            let selected = self.level == level;
+            let w = tui::text_width(ui, &text, 12.0) + 14.0;
+            let tab = at(rect.min, x, 9.0, w, 22.0);
+            // Unselected levels keep their colour so counts read at a glance.
+            let idle = if index == 0 {
                 colors.text
+            } else if count == 0 {
+                colors.faint
             } else {
                 design::tone(ui, level_color(level))
             };
-            let w = ui
-                .painter()
-                .layout_no_wrap(text.clone(), c::font(12.0), color)
-                .size()
-                .x;
-            let control = at(rect.min, x, 4.0, w, 30.0);
-            let response = ui.interact(
-                control,
-                ui.id().with(("severity", level)),
-                egui::Sense::click(),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::SelectableLabel,
-                    ui.is_enabled(),
-                    self.level == level,
-                    &text,
-                )
-            });
-            c::label(ui, control, text, 12.0, color);
-            if self.level == level {
-                ui.painter().hline(
-                    control.x_range(),
-                    control.bottom() - 1.0,
-                    egui::Stroke::new(2.0_f32, color),
-                );
-            }
+            let response =
+                tui::tab_colored(ui, tab, ("severity", level), &text, selected, 12.0, idle)
+                    .on_hover_text(format!("Show {label} lines"));
             if response.clicked() {
                 self.level = level.into();
             }
-            x += w + 16.0;
+            x += w + 4.0;
         }
-        if c::button(
+        let follow_width = tui::button_width(ui, None, "follow", 12.0);
+        if tui::button(
             ui,
-            at(rect.min, rect.width() - 100.0, 7.0, 84.0, 26.0),
+            at(
+                rect.min,
+                rect.width() - 16.0 - follow_width,
+                7.0,
+                follow_width,
+                26.0,
+            ),
             "follow",
-            Some(Icon::ChevronUp),
-            "Follow",
+            None,
+            "follow",
             if self.autoscroll {
-                Kind::Selected
+                tui::Tone::Accent
             } else {
-                Kind::Default
+                tui::Tone::Plain
             },
+            12.0,
         )
         .on_hover_text("Keep newest entries at the top; scrolling pauses Follow")
         .clicked()
