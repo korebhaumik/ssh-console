@@ -1127,6 +1127,22 @@ fn login_port_steps_command_copy_and_invalid_connect_work() {
 }
 
 #[test]
+fn telemetry_sampler_reports_the_host_details_cadence() {
+    let ctx = egui::Context::default();
+    let mut app = Console::with_context(&ctx);
+    app.qa_scene(&ctx, "workspace-reference");
+    let size = Vec2::new(1280.0, 820.0);
+    let mut output = docker_frame(&mut app, &ctx, size, vec![]);
+    for _ in 0..2 {
+        output = docker_frame(&mut app, &ctx, size, vec![]);
+    }
+    let _ = text_position(
+        &output,
+        &format!("Sampler: every {}s", crate::ssh::HOST_DETAILS_SECS),
+    );
+}
+
+#[test]
 fn pending_host_data_becomes_live_or_stale_without_false_empty_values() {
     let ctx = egui::Context::default();
     let mut app = Console::with_context(&ctx);
