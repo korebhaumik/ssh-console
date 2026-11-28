@@ -23,7 +23,9 @@ Install stable Rust 1.89 or newer and Apple's command line tools. Then:
 
 `cargo.sh` uses the workspace-local Rust toolchain if one is present, otherwise
 it uses `cargo` from PATH. The bundle script compiles the release binary, adds
-the original application icon, signs the app locally, and creates the zip.
+the neon cube application icon, signs the app locally, and creates the zip.
+`assets/icon.png` is the 1024px icon master; `scripts/build-icon.sh` generates
+the standard and Retina sizes in `assets/Console.icns` during packaging.
 Builds use the checked-in `Cargo.lock`. They target the current Mac's architecture.
 Release builds optimize for size with full LTO and one code generation unit;
 this trades a longer link step for a smaller executable. See
