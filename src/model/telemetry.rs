@@ -2,7 +2,11 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-pub const HOST_DETAILS_COMMAND: &str = r#"printf '===HOST:system===\n'; uname -sr; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; printf '===HOST:memory===\n'; head -40 /proc/meminfo; printf '===HOST:disk===\n'; df -PT / | tail -1; df -Pi / | tail -1; printf '===HOST:network===\n'; cat /proc/net/route; printf '===HOST:counters===\n'; head -50 /proc/net/dev; printf '===HOST:sockets===\n'; if command -v ss >/dev/null 2>&1; then ss -H -tulnp 2>&1 | head -40; else echo 'unavailable: ss is not installed'; fi; printf '===HOST:processes===\n'; ps -eo pid=,user=,pcpu=,rss=,comm= --sort=-pcpu 2>&1 | head -6; printf '===HOST:firewall===\n'; if command -v ufw >/dev/null 2>&1; then ufw status 2>&1 | head -2; else echo 'unavailable: ufw is not installed'; fi; printf '===HOST:fail2ban===\n'; if command -v fail2ban-client >/dev/null 2>&1; then fail2ban-client status 2>&1 | head -3; else echo 'unavailable: fail2ban is not installed'; fi"#;
+/// Fast-changing Linux details, polled on the host-details cadence.
+pub const HOST_DETAILS_COMMAND: &str = r#"printf '===HOST:system===\n'; uname -sr; . /etc/os-release 2>/dev/null; printf '%s\n' "$PRETTY_NAME"; printf '===HOST:memory===\n'; head -40 /proc/meminfo; printf '===HOST:disk===\n'; df -PT / | tail -1; df -Pi / | tail -1; printf '===HOST:network===\n'; cat /proc/net/route; printf '===HOST:counters===\n'; head -50 /proc/net/dev; printf '===HOST:sockets===\n'; if command -v ss >/dev/null 2>&1; then ss -H -tulnp 2>&1 | head -40; else echo 'unavailable: ss is not installed'; fi; printf '===HOST:processes===\n'; ps -eo pid=,user=,pcpu=,rss=,comm= --sort=-pcpu 2>&1 | head -6"#;
+/// Firewall and fail2ban status. `fail2ban-client` starts a Python process, so
+/// these sections are polled far less often and carried between snapshots.
+pub const HOST_SECURITY_COMMAND: &str = r#"printf '===HOST:firewall===\n'; if command -v ufw >/dev/null 2>&1; then ufw status 2>&1 | head -2; else echo 'unavailable: ufw is not installed'; fi; printf '===HOST:fail2ban===\n'; if command -v fail2ban-client >/dev/null 2>&1; then fail2ban-client status 2>&1 | head -3; else echo 'unavailable: fail2ban is not installed'; fi"#;
 
 #[derive(Clone, Debug, Default)]
 pub struct HostDetails {

@@ -7,8 +7,9 @@ use russh::{
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{
     sync::mpsc,
+    sync::watch,
     task::JoinSet,
-    time::{interval, timeout},
+    time::{interval, sleep, timeout},
 };
 
 pub enum Command {
@@ -22,6 +23,8 @@ pub enum Command {
     Resize(u64, u16, u16),
     Close(u64),
     Docker,
+    /// Whether the Docker view is showing; hidden views skip `docker stats`.
+    DockerVisible(bool),
     Inspect(String),
     Action(String, String),
     Logs {
@@ -255,20 +258,25 @@ async fn exec_limited(
 }
 
 async fn metrics(session: &Session) -> Result<Metrics> {
-    let first = exec(session, "cat /proc/stat | head -5", 8).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let second = exec(session, METRICS_COMMAND, 8).await?;
-    parse_metrics(&first.out, &second.out)
+    parse_metrics_sample(&exec(session, &metrics_sample_command(), 8).await?.out)
 }
-async fn docker(session: &Session) -> Result<Vec<Container>> {
-    let (ps, stats) = tokio::join!(
-        exec(session, "docker ps --format '{{json .}}'", 12),
-        exec(
-            session,
-            "docker stats --no-stream --format '{{json .}}'",
-            12
-        )
-    );
+/// Lists containers; `with_stats` adds the comparatively expensive `docker stats`.
+async fn docker(session: &Session, with_stats: bool) -> Result<Vec<Container>> {
+    let stats = async {
+        if with_stats {
+            Some(
+                exec(
+                    session,
+                    "docker stats --no-stream --format '{{json .}}'",
+                    12,
+                )
+                .await,
+            )
+        } else {
+            None
+        }
+    };
+    let (ps, stats) = tokio::join!(exec(session, "docker ps --format '{{json .}}'", 12), stats);
     let ps = ps?;
     if ps.code != 0 {
         let error = if !ps.stderr.trim().is_empty() {
@@ -285,7 +293,10 @@ async fn docker(session: &Session) -> Result<Vec<Container>> {
     }
     Ok(parse_containers(
         &ps.out,
-        &stats.map(|s| s.out).unwrap_or_default(),
+        &stats
+            .and_then(Result::ok)
+            .map(|s| s.out)
+            .unwrap_or_default(),
     ))
 }
 fn message<T>(r: Result<T>) -> Result<T, String> {
@@ -339,6 +350,14 @@ async fn shell(
         .await;
 }
 
+/// Idle polling cadence. Each poll opens one SSH channel, and the host starts a
+/// shell for it, so these intervals bound the client's own load on the server.
+const DOCKER_VISIBLE_SECS: u64 = 5;
+const DOCKER_HIDDEN_SECS: u64 = 15;
+const HOST_DETAILS_SECS: u64 = 10;
+/// Security status is refreshed on every sixth host-details poll (once a minute).
+const SECURITY_EVERY_POLLS: u64 = 6;
+
 async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, events: Events) {
     let session = Arc::new(session);
     let mut tasks = JoinSet::new();
@@ -353,30 +372,63 @@ async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, e
             e.send(Event::Metrics(message(metrics(&s).await))).await;
         }
     });
+    let (docker_visible, mut visible) = watch::channel(false);
     let (s, e) = (session.clone(), events.clone());
     tasks.spawn(async move {
-        let mut tick = interval(Duration::from_secs(5));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // The tab count needs `docker ps` while hidden; stats only matter on screen.
+        let mut previous: Vec<Container> = vec![];
         loop {
-            tick.tick().await;
-            e.send(Event::Docker(message(docker(&s).await))).await;
+            let shown = *visible.borrow_and_update();
+            let mut result = docker(&s, shown).await;
+            if let Ok(list) = &mut result {
+                if !shown {
+                    carry_stats(list, &previous);
+                }
+                previous.clone_from(list);
+            }
+            e.send(Event::Docker(message(result))).await;
+            let wait = Duration::from_secs(if shown {
+                DOCKER_VISIBLE_SECS
+            } else {
+                DOCKER_HIDDEN_SECS
+            });
+            tokio::select! {
+                _ = sleep(wait) => {},
+                changed = visible.changed() => if changed.is_err() { break; },
+            }
         }
     });
     let (s, e) = (session.clone(), events.clone());
     tasks.spawn(async move {
-        let mut tick = interval(Duration::from_secs(3));
+        let mut tick = interval(Duration::from_secs(HOST_DETAILS_SECS));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut security: Option<(String, String)> = None;
+        let mut poll: u64 = 0;
         loop {
             tick.tick().await;
+            let refresh_security = security.is_none() || poll.is_multiple_of(SECURITY_EVERY_POLLS);
+            poll = poll.wrapping_add(1);
             let result = async {
-                let snapshot = exec_limited(&s, HOST_DETAILS_COMMAND, 8, 256 * 1024).await?;
+                let command = if refresh_security {
+                    format!("{HOST_DETAILS_COMMAND}; {HOST_SECURITY_COMMAND}")
+                } else {
+                    HOST_DETAILS_COMMAND.to_owned()
+                };
+                let snapshot = exec_limited(&s, &command, 8, 256 * 1024).await?;
                 if snapshot.code != 0 {
                     bail!(
                         "Host details: {}",
                         snapshot.stderr.chars().take(240).collect::<String>()
                     );
                 }
-                parse_host_details(&snapshot.out).map(Box::new)
+                let mut details = parse_host_details(&snapshot.out)?;
+                if refresh_security {
+                    security = Some((details.firewall.clone(), details.fail2ban.clone()));
+                } else if let Some((firewall, fail2ban)) = &security {
+                    details.firewall.clone_from(firewall);
+                    details.fail2ban.clone_from(fail2ban);
+                }
+                Ok(Box::new(details))
             }
             .await;
             e.send(Event::HostDetails(message(result))).await;
@@ -400,7 +452,8 @@ async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, e
                     Command::Input(id, data) => if let Some(tx) = shells.get(&id) { let _ = tx.send(ShellCommand::Input(data)); },
                     Command::Resize(id, cols, rows) => if let Some(tx) = shells.get(&id) { let _ = tx.send(ShellCommand::Resize(cols, rows)); },
                     Command::Close(id) => if let Some(tx) = shells.remove(&id) { let _ = tx.send(ShellCommand::Close); },
-                    Command::Docker => { tasks.spawn(async move { e.send(Event::Docker(message(docker(&s).await))).await; }); },
+                    Command::Docker => { tasks.spawn(async move { e.send(Event::Docker(message(docker(&s, true).await))).await; }); },
+                    Command::DockerVisible(shown) => { docker_visible.send_if_modified(|v| std::mem::replace(v, shown) != shown); },
                     Command::Inspect(id) => { tasks.spawn(async move {
                         let result = async {
                             let r = exec(&s, &format!("docker inspect {}", container_id(&id)?), 15).await?;
@@ -418,7 +471,7 @@ async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, e
                             Ok(format!("Container {action} completed"))
                         }.await;
                         e.send(Event::Action(id, message(result))).await;
-                        e.send(Event::Docker(message(docker(&s).await))).await;
+                        e.send(Event::Docker(message(docker(&s, true).await))).await;
                     }); },
                     Command::Logs { request, container, options } => { tasks.spawn(async move {
                         let result = async {
@@ -551,6 +604,7 @@ mod tests {
                 ..Default::default()
             },
         })?;
+        tx.send(Command::DockerVisible(true))?;
         tx.send(Command::Inspect("abc123def456".into()))?;
         tx.send(Command::Action("abc123def456".into(), "restart".into()))?;
         tx.send(Command::Open {
@@ -599,10 +653,8 @@ mod tests {
                     assert!(d.firewall.contains("permission denied"));
                     details = true;
                 }
-                Event::Docker(Ok(c)) => {
-                    assert_eq!(c[0].cpu, "2.1%");
-                    docker = true;
-                }
+                // Hidden polls omit stats; the visible poll and refreshes include them.
+                Event::Docker(Ok(c)) => docker |= c[0].cpu == "2.1%",
                 Event::Error(e) => panic!("{e}"),
                 _ => {}
             }

@@ -128,6 +128,9 @@ prototype output, shell versions, CWDs, PTY names, latency or security claims.
 The SSH handler publishes only cipher names and verified public fingerprints;
 never retain key-exchange shared secrets. Extended host polls are supervised,
 read-only, capped at 256 KiB, and run separately from CPU/Docker polling.
+Each poll opens an SSH channel, so keep idle cadence low: one CPU sample command
+every 3 s, host details every 10 s with firewall/fail2ban once a minute, and
+`docker stats` only while the Docker view is visible.
 
 Use shared vector loading visuals rather than default spinners. Pending, empty,
 unavailable and stale states must remain distinct; never display zero counts as
