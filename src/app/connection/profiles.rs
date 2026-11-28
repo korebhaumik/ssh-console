@@ -254,6 +254,51 @@ impl Console {
         };
         self.error = None;
     }
+    /// Remove sits beside the form title. The first click asks for confirmation
+    /// because removal also deletes the host's saved credentials; Esc cancels.
+    pub(super) fn remove_host_control(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        if !self.form.confirm_remove {
+            if c::button(
+                ui,
+                at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
+                "remove-host",
+                Some(Icon::Close),
+                "Remove",
+                Kind::Ghost,
+            )
+            .on_hover_text("Remove this profile and its saved credentials")
+            .clicked()
+            {
+                self.form.confirm_remove = true;
+            }
+            return;
+        }
+        let cancel = c::button(
+            ui,
+            at(rect.min, rect.width() - 162.0, 1.0, 70.0, 24.0),
+            "remove-host-cancel",
+            None,
+            "Cancel",
+            Kind::Ghost,
+        )
+        .clicked();
+        if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.form.confirm_remove = false;
+        }
+        if c::button(
+            ui,
+            at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
+            "remove-host-confirm",
+            Some(Icon::Close),
+            "Delete",
+            Kind::Danger,
+        )
+        .on_hover_text("Delete this profile and its saved credentials. This cannot be undone.")
+        .clicked()
+        {
+            self.remove_profile();
+        }
+    }
     pub(super) fn remove_profile(&mut self) {
         let id = self.form.selected.clone();
         match store::save_credentials(&id, None) {
