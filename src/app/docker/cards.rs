@@ -103,11 +103,7 @@ impl Console {
             d::label(
                 ui,
                 at(cpu.min, 0.0, 21.0, column_width, 28.0),
-                if c.cpu.is_empty() {
-                    "—".into()
-                } else {
-                    format!("{:.2}%", c.cpu_pct())
-                },
+                c.cpu_label(),
                 18.0,
                 d::MONO,
                 if c.running() {
@@ -437,7 +433,12 @@ fn progress(ui: &egui::Ui, rect: egui::Rect, fraction: f32, color: Color32) {
         );
     }
 }
+/// Used and limit memory, formatted like host telemetry ("84.0 MiB"). Docker's
+/// own text is kept when it cannot be parsed.
 pub(super) fn memory_labels(c: &Container) -> (String, String) {
+    if let Some((used, limit)) = c.memory_parts() {
+        return (bytes(used), format!("of {}", bytes(limit)));
+    }
     match c.memory.split_once('/') {
         Some((used, limit)) => (
             used.trim().replace(' ', ""),

@@ -139,11 +139,7 @@ impl Console {
                 d::label(
                     ui,
                     at(resources.min, 0.0, 15.0, cpu_width, 17.0),
-                    if c.cpu.is_empty() {
-                        "—".into()
-                    } else {
-                        format!("{:.2}%", c.cpu_pct())
-                    },
+                    c.cpu_label(),
                     12.0,
                     d::MONO,
                     if c.running() {
