@@ -140,7 +140,8 @@ while visible. Avoid shimmer gradients and rounded placeholder pills. Reuse the
 shared animation phase and avoid textures or unbounded caches. Keep existing
 snapshots visible during refresh and preserve dismissal/cancel actions.
 
-Keep network work off the egui thread. Preserve event-driven repaint requests,
+Keep network work off the egui thread. Preserve event-driven repaint requests (there is no fixed-rate frame loop; timed
+content such as the clock, cursor blink and live logs requests its own wakeup),
 bounded output delivery, command timeouts, polling cadence, and task cancellation
 on disconnect/drop. Do not spawn detached tasks without an owner. Bound remote
 output and keep credential material out of events, debug output, and fixtures.

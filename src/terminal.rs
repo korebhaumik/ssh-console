@@ -384,13 +384,18 @@ impl Terminal {
             }
             run.flush(&painter, &font);
         }
-        if response.has_focus()
+        let blinking = response.has_focus()
             && (!self.opened || self.received_output)
             && !screen.hide_cursor()
             && screen.scrollback() == 0
-            && !self.closed
-            && ui.input(|i| i.time % 1.0) < 0.55
-        {
+            && !self.closed;
+        let phase = ui.input(|i| i.time % 1.0) as f32;
+        if blinking {
+            // Wake only at the next blink edge; output and input repaint on their own.
+            let edge = if phase < CURSOR_ON { CURSOR_ON } else { 1.0 };
+            ui.ctx().request_repaint_after_secs(edge - phase);
+        }
+        if blinking && phase < CURSOR_ON {
             let (r, c) = screen.cursor_position();
             let cursor = Rect::from_min_size(
                 inner.min + Vec2::new(c as f32 * cell_width, r as f32 * cell_height),
@@ -475,6 +480,9 @@ fn paint_text(
         );
     }
 }
+
+/// Fraction of each one-second blink period during which the cursor is drawn.
+const CURSOR_ON: f32 = 0.55;
 
 fn mouse_bytes(
     code: u16,

@@ -251,6 +251,9 @@ impl Console {
                         );
                     } else if let Some(logs) = &mut self.logs {
                         logs.poll(self.backend.as_ref(), &mut self.log_sequence);
+                        if let Some(wait) = logs.next_poll_in() {
+                            ui.ctx().request_repaint_after(wait);
+                        }
                         logs.ui(ui);
                     }
                 });
