@@ -92,8 +92,17 @@ impl Console {
         if scene.starts_with("login") {
             return;
         }
-        if scene == "key" {
+        if scene == "key" || scene == "key-filled" || scene == "key-revealed" {
             self.form.key = true;
+            if scene != "key" {
+                // Synthetic placeholder text, never real key material.
+                self.form.credentials.private_key = format!(
+                    "-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n",
+                    ["QA-FIXTURE-NOT-A-REAL-KEY-0123456789abcdefghijklmnopqrstuvwxyz"; 6]
+                        .join("\n")
+                );
+                self.form.reveal_key = scene == "key-revealed";
+            }
             return;
         }
         self.phase = Phase::Connected;

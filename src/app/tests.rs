@@ -47,6 +47,8 @@ fn all_views_render_at_supported_sizes_in_both_themes() {
         "docker-error-permission-light",
         "docker-error-daemon",
         "docker-error-other",
+        "key-filled",
+        "key-revealed",
     ] {
         for [w, h] in [[1280.0, 820.0], [1280.0, 660.0], [760.0, 580.0]] {
             let ctx = egui::Context::default();
@@ -1250,5 +1252,45 @@ fn docker_errors_explain_the_cause_and_offer_recovery() {
             );
             assert!(!app.docker_view, "{scene} did not open a host shell");
         }
+    }
+}
+
+#[test]
+fn private_key_is_masked_until_previewed() {
+    let painted = |output: &egui::FullOutput, needle: &str| {
+        output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains(needle))
+        })
+    };
+    for size in [Vec2::new(1280.0, 800.0), Vec2::new(760.0, 580.0)] {
+        let ctx = egui::Context::default();
+        let mut app = Console::with_context(&ctx);
+        app.qa_scene(&ctx, "key-filled");
+        let mut output = login_frame(&mut app, &ctx, size, vec![]);
+        for _ in 0..3 {
+            output = login_frame(&mut app, &ctx, size, vec![]);
+        }
+        assert!(!app.form.reveal_key);
+        assert!(
+            !painted(&output, "QA-FIXTURE"),
+            "key painted while masked at {size:?}"
+        );
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Show"));
+        assert!(app.form.reveal_key);
+        output = login_frame(&mut app, &ctx, size, vec![]);
+        assert!(
+            painted(&output, "QA-FIXTURE"),
+            "key not previewed at {size:?}"
+        );
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Hide"));
+        assert!(!app.form.reveal_key);
+        app.form.reveal_key = true;
+        output = login_frame(&mut app, &ctx, size, vec![]);
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Password"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Private key"));
+        assert!(
+            !app.form.reveal_key,
+            "switching authentication must re-mask the key"
+        );
     }
 }

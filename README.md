@@ -169,6 +169,7 @@ and `connecting`. Use `telemetry-loading-compact` with `SSH_CONSOLE_QA_SIZE=smal
 to check the compact telemetry popup. Append `-light` for the light theme.
 Docker error states: `docker-error-missing`, `docker-error-permission`,
 `docker-error-daemon` and `docker-error-other`.
+`key-filled` and `key-revealed` show a synthetic private key masked and previewed.
 A normal release build contains no QA data
 or QA screenshot controls.
 

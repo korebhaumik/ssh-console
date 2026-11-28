@@ -35,6 +35,8 @@ struct Form {
     key: bool,
     credentials: Credentials,
     reveal: bool,
+    /// Private keys stay masked until the user asks to preview them.
+    reveal_key: bool,
     remember: bool,
     cache: bool,
     selected: String,
