@@ -95,9 +95,10 @@ impl Console {
                             }
                         });
                     }
-                    let list = match self.containers.clone() {
-                        Some(Ok(list)) => list,
+                    let list = match &self.containers {
+                        Some(Ok(list)) => Arc::clone(list),
                         Some(Err(error)) => {
+                            let error = error.clone();
                             ui.add_space(20.0);
                             self.docker_unavailable(ui, left, width, &error);
                             return;
@@ -107,29 +108,37 @@ impl Console {
                             return;
                         }
                     };
-                    let running = list.iter().filter(|c| c.running()).count();
-                    let images: HashSet<_> = list.iter().map(|c| &c.image).collect();
-                    let ports: usize = list
-                        .iter()
-                        .map(|c| c.ports.split(',').filter(|p| !p.trim().is_empty()).count())
-                        .sum();
+                    let summary = match self.docker_summary.take() {
+                        Some(summary)
+                            if summary.matches(&list, &self.query, &self.filter, &self.sort) =>
+                        {
+                            summary
+                        }
+                        _ => DockerSummary::new(&list, &self.query, &self.filter, &self.sort),
+                    };
+                    let running = summary.running;
                     let stats = [
                         ("TOTAL", list.len().to_string(), c.blue, Some(Icon::Layers)),
                         ("RUNNING", running.to_string(), c.green, None),
                         ("EXITED", (list.len() - running).to_string(), c.muted, None),
                         (
                             "CPU TOTAL",
-                            format!("{:.1}%", list.iter().map(Container::cpu_pct).sum::<f32>()),
+                            format!("{:.1}%", summary.cpu),
                             c.blue,
                             Some(Icon::Cpu),
                         ),
                         (
                             "IMAGES",
-                            images.len().to_string(),
+                            summary.images.to_string(),
                             c.blue,
                             Some(Icon::Image),
                         ),
-                        ("PORTS", ports.to_string(), c.blue, Some(Icon::Network)),
+                        (
+                            "PORTS",
+                            summary.ports.to_string(),
+                            c.blue,
+                            Some(Icon::Network),
+                        ),
                     ];
                     ui.add_space(20.0);
                     let columns = if viewport_width >= 1024.0 { 6 } else { 3 };
@@ -208,24 +217,15 @@ impl Console {
                     ui.add_space(16.0);
                     self.docker_toolbar(ui, left, width, list.len(), running);
                     ui.add_space(16.0);
-                    let query = self.query.to_lowercase();
-                    let mut filtered: Vec<_> = list
-                        .iter()
-                        .filter(|c| {
-                            (self.filter == "all" || (self.filter == "running") == c.running())
-                                && (query.is_empty()
-                                    || [&c.name, &c.id, &c.image, &c.ports]
-                                        .iter()
-                                        .any(|s| s.to_lowercase().contains(&query)))
-                        })
-                        .collect();
-                    filtered.sort_by(|a, b| match self.sort.as_str() {
-                        "cpu" => b.cpu_pct().total_cmp(&a.cpu_pct()),
-                        "memory" => b.memory_used_bytes().total_cmp(&a.memory_used_bytes()),
-                        "image" => a.image.cmp(&b.image),
-                        "name" => a.name.cmp(&b.name),
-                        _ => b.running().cmp(&a.running()).then(a.name.cmp(&b.name)),
-                    });
+                    // The toolbar may have just changed the search, filter or sort.
+                    let summary = if summary.matches(&list, &self.query, &self.filter, &self.sort) {
+                        summary
+                    } else {
+                        DockerSummary::new(&list, &self.query, &self.filter, &self.sort)
+                    };
+                    let filtered: Vec<&Container> =
+                        summary.order.iter().map(|&i| &list[i]).collect();
+                    self.docker_summary = Some(summary);
                     let origin = egui::pos2(left, ui.cursor().top());
                     let count_rect = at(origin, 2.0, 0.0, width - 4.0, 16.0);
                     ui.allocate_rect(at(origin, 0.0, 0.0, width, 16.0), egui::Sense::hover());
@@ -284,7 +284,13 @@ impl Console {
                                         (width - 16.0 * (columns - 1) as f32) / columns as f32;
                                     for row in filtered.chunks(columns) {
                                         let y = ui.cursor().top();
-                                        for (column, container) in row.iter().enumerate() {
+                                        let row_rect =
+                                            at(egui::pos2(left, y), 0.0, 0.0, width, 332.0);
+                                        // Off-screen cards keep their space but skip painting.
+                                        let visible = ui.is_rect_visible(row_rect);
+                                        for (column, container) in
+                                            row.iter().enumerate().filter(|_| visible)
+                                        {
                                             let rect = at(
                                                 egui::pos2(left, y),
                                                 column as f32 * (card_width + 16.0),
@@ -294,10 +300,7 @@ impl Console {
                                             );
                                             self.container_card(ui, container, rect);
                                         }
-                                        ui.allocate_rect(
-                                            at(egui::pos2(left, y), 0.0, 0.0, width, 332.0),
-                                            egui::Sense::hover(),
-                                        );
+                                        ui.allocate_rect(row_rect, egui::Sense::hover());
                                         ui.add_space(16.0);
                                     }
                                 }
@@ -480,5 +483,101 @@ impl Console {
         {
             self.table = true;
         }
+    }
+}
+
+/// Filtered row order and summary counts for one container snapshot. Rebuilt
+/// only when the snapshot (by `Arc` identity), search, filter or sort changes,
+/// so frames do not re-lowercase and re-sort every container.
+pub(in crate::app) struct DockerSummary {
+    list: Arc<[Container]>,
+    query: String,
+    filter: String,
+    sort: String,
+    order: Vec<usize>,
+    running: usize,
+    images: usize,
+    ports: usize,
+    cpu: f32,
+}
+
+impl DockerSummary {
+    fn new(list: &Arc<[Container]>, query: &str, filter: &str, sort: &str) -> Self {
+        let needle = query.to_lowercase();
+        let mut order: Vec<usize> = (0..list.len())
+            .filter(|&i| {
+                let c = &list[i];
+                (filter == "all" || (filter == "running") == c.running())
+                    && (needle.is_empty()
+                        || [&c.name, &c.id, &c.image, &c.ports]
+                            .iter()
+                            .any(|s| s.to_lowercase().contains(&needle)))
+            })
+            .collect();
+        order.sort_by(|&a, &b| {
+            let (a, b) = (&list[a], &list[b]);
+            match sort {
+                "cpu" => b.cpu_pct().total_cmp(&a.cpu_pct()),
+                "memory" => b.memory_used_bytes().total_cmp(&a.memory_used_bytes()),
+                "image" => a.image.cmp(&b.image),
+                "name" => a.name.cmp(&b.name),
+                _ => b.running().cmp(&a.running()).then(a.name.cmp(&b.name)),
+            }
+        });
+        Self {
+            list: Arc::clone(list),
+            query: query.to_owned(),
+            filter: filter.to_owned(),
+            sort: sort.to_owned(),
+            order,
+            running: list.iter().filter(|c| c.running()).count(),
+            images: list.iter().map(|c| &c.image).collect::<HashSet<_>>().len(),
+            ports: list
+                .iter()
+                .map(|c| c.ports.split(',').filter(|p| !p.trim().is_empty()).count())
+                .sum(),
+            cpu: list.iter().map(Container::cpu_pct).sum(),
+        }
+    }
+    fn matches(&self, list: &Arc<[Container]>, query: &str, filter: &str, sort: &str) -> bool {
+        Arc::ptr_eq(&self.list, list)
+            && self.query == query
+            && self.filter == filter
+            && self.sort == sort
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn container(name: &str, state: &str, ports: &str) -> Container {
+        Container {
+            id: format!("{name:0>12}"),
+            name: name.into(),
+            image: format!("{name}:latest"),
+            state: state.into(),
+            ports: ports.into(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn summary_filters_sorts_and_rebuilds_only_on_changed_inputs() {
+        let list: Arc<[Container]> = vec![
+            container("web", "exited", ""),
+            container("api", "running", "80/tcp, 443/tcp"),
+            container("db", "running", "5432/tcp"),
+        ]
+        .into();
+        let summary = DockerSummary::new(&list, "", "all", "status");
+        assert_eq!(summary.order, [1, 2, 0]);
+        assert_eq!((summary.running, summary.images, summary.ports), (2, 3, 3));
+        assert!(summary.matches(&list, "", "all", "status"));
+        let refreshed: Arc<[Container]> = list.to_vec().into();
+        assert!(!summary.matches(&refreshed, "", "all", "status"));
+        assert!(!summary.matches(&list, "a", "all", "status"));
+        assert!(!summary.matches(&list, "", "running", "status"));
+        assert!(!summary.matches(&list, "", "all", "name"));
+        assert_eq!(DockerSummary::new(&list, "API", "all", "name").order, [1]);
+        assert_eq!(DockerSummary::new(&list, "", "stopped", "name").order, [0]);
     }
 }
