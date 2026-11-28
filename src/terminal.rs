@@ -1,5 +1,7 @@
 use crate::ssh::Command;
-use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2, emath::GuiRounding,
+};
 use tokio::sync::mpsc;
 
 #[derive(Default)]
@@ -107,12 +109,15 @@ impl Terminal {
             Color32::from_rgb(39, 39, 42)
         };
         let font = crate::ui::workspace::font(12.0);
-        let cell_width = ui
+        let glyph = ui
             .painter()
             .layout_no_wrap("M".into(), font.clone(), fg)
-            .size()
-            .x;
+            .size();
+        let cell_width = glyph.x;
         let cell_height = crate::ui::workspace::px(19.5);
+        // Cells are taller than the font's row, so text and the caret share one
+        // vertically centered glyph band instead of hugging the cell top.
+        let text_top = ((cell_height - glyph.y) / 2.0).max(0.0);
         let (rect, response) = ui.allocate_exact_size(
             ui.available_size().max(Vec2::splat(1.0)),
             Sense::click_and_drag(),
@@ -380,11 +385,12 @@ impl Terminal {
                 let ascii = !cell.is_wide()
                     && (contents.is_empty()
                         || (contents.len() == 1 && contents.as_bytes()[0].is_ascii_graphic()));
+                let text_pos = pos + Vec2::new(0.0, text_top);
                 if ascii {
-                    run.push(pos, contents, foreground, cell.bold(), &painter, &font);
+                    run.push(text_pos, contents, foreground, cell.bold(), &painter, &font);
                 } else {
                     run.flush(&painter, &font);
-                    paint_text(&painter, pos, contents, &font, foreground, cell.bold());
+                    paint_text(&painter, text_pos, contents, &font, foreground, cell.bold());
                 }
             }
             run.flush(&painter, &font);
@@ -402,10 +408,17 @@ impl Terminal {
         }
         if blinking && phase < CURSOR_ON {
             let (r, c) = screen.cursor_position();
+            // A thin bar spanning the glyph band, nudged over the cell edge so it
+            // sits against the previous glyph rather than past its side bearing.
             let cursor = Rect::from_min_size(
-                inner.min + Vec2::new(c as f32 * cell_width, r as f32 * cell_height),
-                Vec2::new(2.0, cell_height),
-            );
+                inner.min
+                    + Vec2::new(
+                        c as f32 * cell_width - CURSOR_WIDTH / 3.0,
+                        r as f32 * cell_height + text_top,
+                    ),
+                Vec2::new(CURSOR_WIDTH, glyph.y),
+            )
+            .round_to_pixels(painter.pixels_per_point());
             painter.rect_filled(cursor, 0.0, Color32::from_rgb(76, 115, 236));
         }
         if screen.scrollback() > 0 {
@@ -488,6 +501,8 @@ fn paint_text(
 
 /// Fraction of each one-second blink period during which the cursor is drawn.
 const CURSOR_ON: f32 = 0.55;
+/// Width of the bar caret in points.
+const CURSOR_WIDTH: f32 = 1.5;
 
 fn mouse_bytes(
     code: u16,
@@ -707,6 +722,73 @@ mod tests {
         let cell = (texts[2].0 - texts[1].0) / 4.0;
         assert!(cell > 0.0);
         assert!((texts[4].0 - texts[3].0 - 2.0 * cell).abs() < 0.01);
+    }
+    #[test]
+    fn caret_matches_text_band_and_meets_previous_glyph() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let mut terminal = Terminal::new(10, "caret".into(), None);
+        terminal.feed(b"~$ ls", None);
+        let pos = Pos2::new(300.0, 200.0);
+        let mut output = None;
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            vec![],
+        ] {
+            output = Some(ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                    time: Some(0.0),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, None));
+                },
+            ));
+        }
+        let shapes = output.unwrap().shapes;
+        let text = shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "~$ ls" => Some(t),
+                _ => None,
+            })
+            .expect("prompt text");
+        let caret = shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == Color32::from_rgb(76, 115, 236) => Some(r.rect),
+                _ => None,
+            })
+            .expect("caret");
+        let band = text.galley.rect.translate(text.pos.to_vec2());
+        // Same height as the glyph row and vertically aligned with it.
+        assert!(
+            (caret.top() - band.top()).abs() <= 0.5,
+            "{caret:?} {band:?}"
+        );
+        assert!(
+            (caret.height() - band.height()).abs() <= 0.5,
+            "{caret:?} {band:?}"
+        );
+        // Starts at (or just over) the end of the last glyph, not a cell beyond it.
+        assert!(
+            (caret.left() - band.right()).abs() <= 1.0,
+            "{caret:?} {band:?}"
+        );
     }
     #[test]
     fn mouse_reporting_encodes_clicks_from_borrowed_events() {
