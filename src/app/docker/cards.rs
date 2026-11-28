@@ -235,14 +235,15 @@ impl Console {
                 )
                 .on_hover_text(&c.status);
             }
-            let ports = if c.ports.trim().is_empty() {
-                "No published ports"
+            let mappings = c.port_mappings();
+            let ports = if mappings.is_empty() {
+                "No published ports".to_owned()
             } else {
-                &c.ports
+                mappings.join(", ")
             };
             let port_width = (ui
                 .painter()
-                .layout_no_wrap(ports.into(), d::font(12.0, d::SANS), colors.faint)
+                .layout_no_wrap(ports.clone(), d::font(12.0, d::SANS), colors.faint)
                 .size()
                 .x
                 + 20.0)
@@ -263,7 +264,11 @@ impl Console {
                 d::SANS,
                 colors.faint,
             )
-            .on_hover_text(ports);
+            .on_hover_text(if c.ports.trim().is_empty() {
+                "No published ports"
+            } else {
+                &c.ports
+            });
             if !c.ports.is_empty()
                 && ui
                     .interact(port_rect, ui.id().with("copy-ports"), egui::Sense::click())

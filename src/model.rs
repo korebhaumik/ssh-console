@@ -74,6 +74,28 @@ impl Container {
     pub fn running(&self) -> bool {
         self.state == "running" || self.status.to_lowercase().starts_with("up")
     }
+    /// Published ports in a compact, readable form: wildcard bind addresses are
+    /// dropped, the IPv4/IPv6 duplicates Docker lists for one mapping are merged,
+    /// and `->` becomes `→`. Specific bind addresses such as 127.0.0.1 are kept.
+    pub fn port_mappings(&self) -> Vec<String> {
+        let mut mappings: Vec<String> = vec![];
+        for port in self
+            .ports
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            let compact = ["0.0.0.0:", ":::", "[::]:"]
+                .iter()
+                .find_map(|wildcard| port.strip_prefix(wildcard))
+                .unwrap_or(port)
+                .replace("->", "→");
+            if !mappings.contains(&compact) {
+                mappings.push(compact);
+            }
+        }
+        mappings
+    }
     pub fn cpu_pct(&self) -> f32 {
         self.cpu.trim_end_matches('%').parse().unwrap_or(0.0)
     }
@@ -558,6 +580,25 @@ mod tests {
         assert_eq!(current[0].cpu, "5%");
         assert_eq!(current[1].cpu, "");
         assert_eq!(current[2].cpu, "");
+    }
+    #[test]
+    fn port_mappings_are_compact_and_deduplicated() {
+        let ports = |ports: &str| {
+            Container {
+                ports: ports.into(),
+                ..Default::default()
+            }
+            .port_mappings()
+        };
+        assert_eq!(
+            ports("0.0.0.0:3000->3000/tcp, :::3000->3000/tcp, 5432/tcp"),
+            ["3000→3000/tcp", "5432/tcp"]
+        );
+        assert_eq!(
+            ports("127.0.0.1:9000->9000/tcp, [::]:53->53/udp"),
+            ["127.0.0.1:9000→9000/tcp", "53→53/udp"]
+        );
+        assert!(ports("  ").is_empty());
     }
     #[test]
     fn docker_stats_match_by_name_and_ignore_malformed_data() {

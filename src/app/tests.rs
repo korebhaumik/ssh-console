@@ -316,6 +316,30 @@ fn list_toggle_and_row_logs_action_work_at_both_sizes() {
 }
 
 #[test]
+fn list_rows_show_ports_only_when_wide_enough() {
+    for (size, wide) in [
+        (Vec2::new(1280.0, 820.0), true),
+        (Vec2::new(760.0, 580.0), false),
+    ] {
+        let ctx = egui::Context::default();
+        let mut app = Console::with_context(&ctx);
+        app.qa_scene(&ctx, "table");
+        let mut output = docker_frame(&mut app, &ctx, size, vec![]);
+        for _ in 0..3 {
+            output = docker_frame(&mut app, &ctx, size, vec![]);
+        }
+        let has = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label))
+        };
+        // "PORTS" also labels a summary tile, so check the row's value.
+        assert_eq!(has("3000→3000/tcp"), wide, "{size:?}");
+    }
+}
+
+#[test]
 fn list_action_menus_target_their_own_container() {
     let size = Vec2::new(1280.0, 820.0);
     for id in ["abc789def012", "def456abc123"] {
