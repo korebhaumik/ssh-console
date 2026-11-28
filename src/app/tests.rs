@@ -758,7 +758,11 @@ fn logs_reference_modal_matches_the_supplied_dimensions() {
             "{detail:?}"
         );
         assert!((detail.height() - 316.0).abs() < 3.0, "{detail:?}");
-        let _ = text_position(&output, "500 / 500 lines");
+        // Unfiltered totals appear on the level tab only.
+        let _ = text_position(&output, "500 lines");
+        assert!(!output.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(" shown"))
+        ));
         let _ = text_position(&output, "All time");
         let _ = text_position(&output, "JSON • 4 fields");
     }

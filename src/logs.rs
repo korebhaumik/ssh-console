@@ -773,9 +773,11 @@ mod tests {
                 );
             }
         };
-        click(&mut logs, text_pos(&output, "Live"));
+        click(&mut logs, text_pos(&output, "Pause"));
         assert!(!logs.live);
         let output = run(&mut logs, vec![]);
+        let _ = text_pos(&output, "Resume");
+        let _ = text_pos(&output, "paused");
         click(&mut logs, text_pos(&output, "Follow"));
         assert!(logs.autoscroll);
         let rect = ctx
