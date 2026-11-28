@@ -44,7 +44,7 @@ impl Console {
                         c.green,
                     );
                 }
-                let x = width - 465.0;
+                let x = width - 487.0;
                 let host_x = if width > 1050.0 {
                     width / 2.0 - 192.0
                 } else {
@@ -119,9 +119,9 @@ impl Console {
                 }
                 let appearance = w::button(
                     ui,
-                    w::at(p, x + 238.0, 9.0, 94.0, 26.0),
+                    w::at(p, x + 238.0, 9.0, 116.0, 26.0),
                     "appearance",
-                    None,
+                    Some(Icon::Sliders),
                     "Appearance",
                     Kind::Default,
                 );
@@ -140,7 +140,7 @@ impl Console {
                 });
                 if w::button(
                     ui,
-                    w::at(p, x + 340.0, 9.0, 108.0, 26.0),
+                    w::at(p, x + 362.0, 9.0, 108.0, 26.0),
                     "disconnect",
                     Some(Icon::Close),
                     "Disconnect",

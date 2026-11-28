@@ -37,7 +37,7 @@ impl Console {
                             if self.rename == Some(t.id) {
                                 let edit = ui.put(
                                     tab.shrink2(Vec2::new(w::px(5.0), 0.0)),
-                                    design::field(&mut self.rename_text, "Session name")
+                                    design::field(ui, &mut self.rename_text, "Session name")
                                         .font(w::font(12.0))
                                         .id(egui::Id::new(("rename", t.id))),
                                 );

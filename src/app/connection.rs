@@ -25,7 +25,12 @@ impl Console {
                 let natural_height: f32 = 501.0
                     + if self.form.key { 120.0 } else { 0.0 }
                     + if self.error.is_some() { 44.0 } else { 0.0 };
-                let height = natural_height.min(available.height() - 32.0);
+                // Short windows (down to the 760×580 minimum) cannot hold the whole
+                // workbench. Tighten the outer margin and drop the read-only command
+                // preview so the password form fits without a field cut by the scroll edge.
+                let tight = natural_height > available.height() - 32.0;
+                let height =
+                    natural_height.min(available.height() - if tight { 16.0 } else { 32.0 });
                 let workbench =
                     egui::Rect::from_center_size(available.center(), Vec2::new(width, height));
                 ui.painter().add(
@@ -72,8 +77,9 @@ impl Console {
                 );
                 let form = right.shrink(if compact { 20.0 } else { 28.0 });
                 c::slot(ui, form, "connection-form", |ui| {
-                    self.connection_heading(ui, form);
-                    let fields = at(form.min, 0.0, 112.0, form.width(), form.height() - 164.0);
+                    self.connection_heading(ui, form, !tight);
+                    let top = if tight { 62.0 } else { 112.0 };
+                    let fields = at(form.min, 0.0, top, form.width(), form.height() - top - 52.0);
                     c::slot(ui, fields, "connection-fields", |ui| {
                         ui.set_clip_rect(ui.clip_rect().intersect(fields));
                         egui::ScrollArea::vertical()
@@ -242,7 +248,7 @@ impl Console {
                     11.0,
                     p.faint,
                 );
-                c::label(
+                c::trailing_label(
                     ui,
                     at(rect.min, rect.width() - 245.0, 0.0, 221.0, 32.0),
                     if self.form.key {
@@ -255,7 +261,7 @@ impl Console {
                 );
             });
     }
-    fn connection_heading(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+    fn connection_heading(&mut self, ui: &mut egui::Ui, rect: egui::Rect, command_preview: bool) {
         let p = l::colors(ui);
         let icon = at(rect.min, 0.0, 3.0, 40.0, 40.0);
         d::panel(
@@ -289,7 +295,7 @@ impl Console {
         if !self.form.selected.is_empty()
             && c::button(
                 ui,
-                at(rect.min, rect.width() - 62.0, 1.0, 62.0, 24.0),
+                at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
                 "remove-host",
                 Some(Icon::Close),
                 "Remove",
@@ -299,6 +305,9 @@ impl Console {
             .clicked()
         {
             self.remove_profile();
+        }
+        if !command_preview {
+            return;
         }
         let strip = at(rect.min, 0.0, 62.0, rect.width(), 34.0);
         d::panel(ui, strip, p.input, p.input_border, 3.0);

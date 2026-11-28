@@ -185,7 +185,7 @@ impl Logs {
                         .font(c::font(12.0))
                         .frame(false)
                         .margin(egui::Margin::symmetric(0, 3))
-                        .hint_text(RichText::new("Search logs...").color(colors.faint)),
+                        .hint_text(RichText::new("Search logs…").color(colors.faint)),
                 )
             },
         );
@@ -398,14 +398,18 @@ impl Logs {
                     ui.vertical(|ui| {
                         design::caption(ui, "SINCE");
                         ui.add(
-                            design::field(&mut self.draft_since, "RFC3339 or duration, e.g. 1h")
-                                .desired_width(210.0),
+                            design::field(
+                                ui,
+                                &mut self.draft_since,
+                                "RFC3339 or duration, e.g. 1h",
+                            )
+                            .desired_width(210.0),
                         );
                     });
                     ui.vertical(|ui| {
                         design::caption(ui, "UNTIL · OPTIONAL");
                         ui.add(
-                            design::field(&mut self.draft_until, "RFC3339 or duration")
+                            design::field(ui, &mut self.draft_until, "RFC3339 or duration")
                                 .desired_width(210.0),
                         );
                     });

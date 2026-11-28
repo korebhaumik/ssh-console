@@ -168,7 +168,7 @@ impl Console {
             "remember-host",
         );
         if self.phase != Phase::Connecting {
-            c::label(
+            c::trailing_label(
                 ui,
                 at(origin, width - 142.0, bottom + 14.0, 142.0, 18.0),
                 "SSH-2.0 • Encrypted",

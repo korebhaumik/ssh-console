@@ -348,7 +348,7 @@ impl Console {
             egui::TextEdit::singleline(&mut self.query)
                 .font(d::font(12.0, d::SANS))
                 .text_color(c.text)
-                .hint_text(RichText::new("Search name, image, ID or port...").color(c.faint))
+                .hint_text(RichText::new("Search name, image, ID or port…").color(c.faint))
                 .frame(false)
                 .margin(egui::Margin::symmetric(0, 4)),
         );
