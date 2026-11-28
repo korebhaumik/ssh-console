@@ -1294,3 +1294,45 @@ fn private_key_is_masked_until_previewed() {
         );
     }
 }
+
+#[test]
+fn idle_frames_wake_only_for_timed_content() {
+    // Was a fixed 100 ms (connected) / 500 ms (login) loop. Idle login has no
+    // timed content; connected views wake by the next second for the clock.
+    for (scene, at_most) in [
+        ("login", None),
+        ("docker", Some(Duration::from_secs(1))),
+        ("workspace", Some(Duration::from_secs(1))),
+    ] {
+        let ctx = egui::Context::default();
+        let mut app = Console::with_context(&ctx);
+        app.qa_scene(&ctx, scene);
+        let mut delay = Duration::ZERO;
+        for _ in 0..4 {
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1280.0, 820.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if app.phase == Phase::Connected {
+                        app.workspace(ctx);
+                    } else {
+                        app.login(ctx);
+                    }
+                },
+            );
+            delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        match at_most {
+            Some(limit) => assert!(delay <= limit, "{scene} clock stalls: {delay:?}"),
+            None => assert!(
+                delay > Duration::from_secs(3600),
+                "{scene} wakes after {delay:?}"
+            ),
+        }
+    }
+}

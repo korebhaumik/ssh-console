@@ -13,6 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Live log refresh interval.
+const LIVE_POLL: Duration = Duration::from_secs(3);
+
 mod details;
 mod view;
 
@@ -251,10 +254,14 @@ impl Logs {
         self.filter_key = Some((query, self.level.clone()));
         self.scroll_to_top = self.autoscroll;
     }
+    /// Time until the next live refresh is due, so the UI can wake for it.
+    pub fn next_poll_in(&self) -> Option<Duration> {
+        (self.live && !self.loading).then(|| LIVE_POLL.saturating_sub(self.last_poll.elapsed()))
+    }
     pub fn poll(&mut self, backend: Option<&Backend>, sequence: &mut u64) {
         if let Some(backend) = backend
             && !self.loading
-            && (self.dirty || (self.live && self.last_poll.elapsed() >= Duration::from_secs(3)))
+            && (self.dirty || (self.live && self.last_poll.elapsed() >= LIVE_POLL))
         {
             *sequence += 1;
             self.request = *sequence;

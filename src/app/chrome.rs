@@ -214,13 +214,19 @@ impl Console {
                     11.0,
                     c.blue,
                 );
+                let now = chrono::Local::now();
                 w::label(
                     ui,
                     w::at(p, width - 70.0, 0.0, 60.0, 28.0),
-                    chrono::Local::now().format("%H:%M:%S").to_string(),
+                    now.format("%H:%M:%S").to_string(),
                     11.0,
                     c.muted,
                 );
+                // The clock is the only per-second content; wake on the next second.
+                ui.ctx()
+                    .request_repaint_after(Duration::from_millis(u64::from(
+                        1000 - now.timestamp_subsec_millis().min(999),
+                    )));
             });
     }
 }

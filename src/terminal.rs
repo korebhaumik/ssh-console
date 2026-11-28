@@ -173,46 +173,51 @@ impl Terminal {
         if mouse && response.hovered() {
             let mode = self.parser.screen().mouse_protocol_mode();
             let encoding = self.parser.screen().mouse_protocol_encoding();
-            for event in ui.input(|i| i.events.clone()) {
-                if let egui::Event::PointerButton {
-                    pos,
-                    button,
-                    pressed,
-                    modifiers,
-                } = event
-                {
-                    let (r, c) = cell_at(pos);
-                    let code = match button {
-                        egui::PointerButton::Primary => 0,
-                        egui::PointerButton::Middle => 1,
-                        _ => 2,
-                    };
-                    if pressed || mode != vt100::MouseProtocolMode::Press {
-                        input.extend(mouse_bytes(
-                            code + if modifiers.ctrl { 16 } else { 0 },
-                            c + 1,
-                            r + 1,
+            // Borrow this frame's events instead of copying them; the body only
+            // encodes bytes and never re-enters the context.
+            ui.input(|i| {
+                let down = i.pointer.primary_down();
+                for event in &i.events {
+                    match *event {
+                        egui::Event::PointerButton {
+                            pos,
+                            button,
                             pressed,
-                            encoding,
-                        ));
+                            modifiers,
+                        } => {
+                            let (r, c) = cell_at(pos);
+                            let code = match button {
+                                egui::PointerButton::Primary => 0,
+                                egui::PointerButton::Middle => 1,
+                                _ => 2,
+                            };
+                            if pressed || mode != vt100::MouseProtocolMode::Press {
+                                input.extend(mouse_bytes(
+                                    code + if modifiers.ctrl { 16 } else { 0 },
+                                    c + 1,
+                                    r + 1,
+                                    pressed,
+                                    encoding,
+                                ));
+                            }
+                        }
+                        egui::Event::PointerMoved(pos)
+                            if mode == vt100::MouseProtocolMode::AnyMotion
+                                || (mode == vt100::MouseProtocolMode::ButtonMotion && down) =>
+                        {
+                            let (r, c) = cell_at(pos);
+                            input.extend(mouse_bytes(
+                                if down { 32 } else { 35 },
+                                c + 1,
+                                r + 1,
+                                true,
+                                encoding,
+                            ));
+                        }
+                        _ => {}
                     }
                 }
-                if let egui::Event::PointerMoved(pos) = event {
-                    let down = ui.input(|i| i.pointer.primary_down());
-                    if mode == vt100::MouseProtocolMode::AnyMotion
-                        || (mode == vt100::MouseProtocolMode::ButtonMotion && down)
-                    {
-                        let (r, c) = cell_at(pos);
-                        input.extend(mouse_bytes(
-                            if down { 32 } else { 35 },
-                            c + 1,
-                            r + 1,
-                            true,
-                            encoding,
-                        ));
-                    }
-                }
-            }
+            });
         } else {
             if response.drag_started()
                 && let Some(pos) = ui.input(|i| i.pointer.press_origin())
@@ -323,15 +328,22 @@ impl Terminal {
         let selection = self
             .selection
             .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
+        // Text is painted as runs of same-style ASCII cells: one galley per run
+        // instead of one per cell. The font is monospace and `cell_width` is its
+        // advance, so ASCII runs stay on the grid. Other characters (wide, box
+        // drawing, fallback glyphs) are still placed cell by cell.
+        let mut run = Run::default();
         for row in 0..rows {
+            let y = inner.min.y + row as f32 * cell_height;
             for col in 0..cols {
                 let Some(cell) = screen.cell(row, col) else {
+                    run.flush(&painter, &font);
                     continue;
                 };
                 if cell.is_wide_continuation() {
                     continue;
                 }
-                let pos = inner.min + Vec2::new(col as f32 * cell_width, row as f32 * cell_height);
+                let pos = Pos2::new(inner.min.x + col as f32 * cell_width, y);
                 let cell_rect = Rect::from_min_size(
                     pos,
                     Vec2::new(
@@ -354,39 +366,41 @@ impl Terminal {
                         Color32::from_rgba_unmultiplied(76, 115, 236, 95),
                     );
                 }
-                if cell.has_contents() {
-                    painter.text(
-                        pos,
-                        egui::Align2::LEFT_TOP,
-                        cell.contents(),
-                        font.clone(),
-                        foreground,
+                // Written spaces and never-written cells are both blank.
+                let contents = match cell.contents() {
+                    " " => "",
+                    contents => contents,
+                };
+                if cell.has_contents() && cell.underline() {
+                    painter.line_segment(
+                        [cell_rect.left_bottom(), cell_rect.right_bottom()],
+                        Stroke::new(1.0_f32, foreground),
                     );
-                    if cell.bold() {
-                        painter.text(
-                            pos + Vec2::new(0.4, 0.0),
-                            egui::Align2::LEFT_TOP,
-                            cell.contents(),
-                            font.clone(),
-                            foreground,
-                        );
-                    }
-                    if cell.underline() {
-                        painter.line_segment(
-                            [cell_rect.left_bottom(), cell_rect.right_bottom()],
-                            Stroke::new(1.0_f32, foreground),
-                        );
-                    }
+                }
+                let ascii = !cell.is_wide()
+                    && (contents.is_empty()
+                        || (contents.len() == 1 && contents.as_bytes()[0].is_ascii_graphic()));
+                if ascii {
+                    run.push(pos, contents, foreground, cell.bold(), &painter, &font);
+                } else {
+                    run.flush(&painter, &font);
+                    paint_text(&painter, pos, contents, &font, foreground, cell.bold());
                 }
             }
+            run.flush(&painter, &font);
         }
-        if response.has_focus()
+        let blinking = response.has_focus()
             && (!self.opened || self.received_output)
             && !screen.hide_cursor()
             && screen.scrollback() == 0
-            && !self.closed
-            && ui.input(|i| i.time % 1.0) < 0.55
-        {
+            && !self.closed;
+        let phase = ui.input(|i| i.time % 1.0) as f32;
+        if blinking {
+            // Wake only at the next blink edge; output and input repaint on their own.
+            let edge = if phase < CURSOR_ON { CURSOR_ON } else { 1.0 };
+            ui.ctx().request_repaint_after_secs(edge - phase);
+        }
+        if blinking && phase < CURSOR_ON {
             let (r, c) = screen.cursor_position();
             let cursor = Rect::from_min_size(
                 inner.min + Vec2::new(c as f32 * cell_width, r as f32 * cell_height),
@@ -405,6 +419,75 @@ impl Terminal {
         }
     }
 }
+
+/// A horizontal run of same-style ASCII cells painted as one galley.
+#[derive(Default)]
+struct Run {
+    start: Pos2,
+    text: String,
+    color: Color32,
+    bold: bool,
+}
+impl Run {
+    /// Appends one cell (empty cells are spaces), flushing first on a style change.
+    fn push(
+        &mut self,
+        pos: Pos2,
+        contents: &str,
+        color: Color32,
+        bold: bool,
+        painter: &egui::Painter,
+        font: &FontId,
+    ) {
+        if contents.is_empty() {
+            // Blank cells only extend a run in progress; leading blanks paint nothing.
+            if !self.text.is_empty() {
+                self.text.push(' ');
+            }
+            return;
+        }
+        if !self.text.is_empty() && (self.color != color || self.bold != bold) {
+            self.flush(painter, font);
+        }
+        if self.text.is_empty() {
+            (self.start, self.color, self.bold) = (pos, color, bold);
+        }
+        self.text.push_str(contents);
+    }
+    fn flush(&mut self, painter: &egui::Painter, font: &FontId) {
+        let text = self.text.trim_end();
+        if !text.is_empty() {
+            paint_text(painter, self.start, text, font, self.color, self.bold);
+        }
+        self.text.clear();
+    }
+}
+
+fn paint_text(
+    painter: &egui::Painter,
+    pos: Pos2,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    bold: bool,
+) {
+    if text.is_empty() {
+        return;
+    }
+    painter.text(pos, egui::Align2::LEFT_TOP, text, font.clone(), color);
+    if bold {
+        painter.text(
+            pos + Vec2::new(0.4, 0.0),
+            egui::Align2::LEFT_TOP,
+            text,
+            font.clone(),
+            color,
+        );
+    }
+}
+
+/// Fraction of each one-second blink period during which the cursor is drawn.
+const CURSOR_ON: f32 = 0.55;
 
 fn mouse_bytes(
     code: u16,
@@ -591,6 +674,79 @@ mod tests {
         closed.qa_opening();
         closed.close("fixture");
         assert!(!loading(frame(&mut closed)));
+    }
+    #[test]
+    fn text_paints_as_style_runs_on_the_cell_grid() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let mut terminal = Terminal::new(9, "runs".into(), None);
+        terminal.feed(
+            b"hello world\r\n\x1b[31mred\x1b[0m plain \xe7\x95\x8c!",
+            None,
+        );
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, None));
+            },
+        );
+        let texts: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_owned())),
+                _ => None,
+            })
+            .collect();
+        let labels: Vec<_> = texts.iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(labels, ["hello world", "red", "plain", "界", "!"]);
+        // "plain" starts four cells after "red"; "!" follows the two-cell "界".
+        let cell = (texts[2].0 - texts[1].0) / 4.0;
+        assert!(cell > 0.0);
+        assert!((texts[4].0 - texts[3].0 - 2.0 * cell).abs() < 0.01);
+    }
+    #[test]
+    fn mouse_reporting_encodes_clicks_from_borrowed_events() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut terminal = Terminal::new(4, "mouse".into(), None);
+        terminal.feed(b"\x1b[?1000h\x1b[?1006h", None);
+        let pos = Pos2::new(100.0, 100.0);
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, Some(&tx)));
+                },
+            );
+        }
+        let mut sent = vec![];
+        while let Ok(command) = rx.try_recv() {
+            if let Command::Input(4, bytes) = command {
+                sent.extend(bytes);
+            }
+        }
+        let sent = String::from_utf8(sent).unwrap();
+        assert!(
+            sent.starts_with("\x1b[<0;") && sent.ends_with('M'),
+            "{sent:?}"
+        );
     }
     #[test]
     fn input_controls_and_application_cursors() {

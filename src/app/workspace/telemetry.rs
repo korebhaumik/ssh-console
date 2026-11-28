@@ -144,10 +144,8 @@ impl Console {
             })
             .collect();
         if points.len() > 1 {
-            ui.painter().add(egui::Shape::line(
-                points.clone(),
-                Stroke::new(w::px(1.7), c.blue),
-            ));
+            ui.painter()
+                .add(egui::Shape::line(points, Stroke::new(w::px(1.7), c.blue)));
             // A thin translucent band anchors the sparkline without masking the trace.
             ui.painter().rect_filled(
                 Rect::from_min_max(

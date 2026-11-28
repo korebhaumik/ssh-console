@@ -600,11 +600,8 @@ impl eframe::App for Console {
         } else {
             self.login(ctx);
         }
-        ctx.request_repaint_after(Duration::from_millis(if self.phase == Phase::Connected {
-            100
-        } else {
-            500
-        }));
+        // No fixed-rate loop: backend events, input, loaders, the status clock,
+        // cursor blink and live-log polling each request the repaint they need.
     }
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         design::limit_texture_size(input);
