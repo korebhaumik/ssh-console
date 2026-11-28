@@ -16,11 +16,19 @@ impl Console {
                 if split {
                     let c = w::colors(ui);
                     let strip = w::at(rect.min, 0.0, 0.0, rect.width() / w::SCALE, 40.0);
-                    ui.painter().rect_filled(strip, 0.0, c.toolbar);
-                    w::line(ui, strip, 40.0);
-                    ui.painter().circle_filled(
-                        strip.min + Vec2::new(w::px(10.0), w::px(20.0)),
-                        w::px(3.0),
+                    super::radar::dashed(
+                        ui,
+                        Rect::from_min_size(
+                            egui::pos2(strip.left() + w::px(14.0), strip.bottom()),
+                            Vec2::new(strip.width() - w::px(28.0), 1.0),
+                        ),
+                    );
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(
+                            strip.min + Vec2::new(w::px(10.0), w::px(20.0)),
+                            Vec2::splat(w::px(6.0)),
+                        ),
+                        0.0,
                         if secondary { c.blue } else { c.green },
                     );
                     let mut selected = id;

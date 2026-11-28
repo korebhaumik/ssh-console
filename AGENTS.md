@@ -45,7 +45,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/app/chrome.rs`: shared terminal/Docker navigation and status bar.
 - `src/app/workspace.rs`: measured terminal grid, quick actions and compact telemetry.
 - `src/app/workspace/tabs.rs` and `pane.rs`: tabs, rename, splits and terminal focus.
-- `src/app/workspace/banner.rs`, `telemetry.rs`, `radar.rs`: real host presentation.
+- `src/app/workspace/telemetry.rs`, `radar.rs`: btop-style host matrix and the
+  net/procs/security tables, inside titled frames.
 - `src/app/backdrop.rs`: transient in-memory blur capture for container modals.
 - `src/app/docker.rs`: container dashboard and modal module entry point.
 - `src/app/docker/modal.rs`: shared container-modal chrome and logs/inspect routing.
@@ -57,8 +58,9 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/app/fixtures.rs`: synthetic scenes, compiled only for tests or `qa`.
 - `src/app/tests.rs`: headless UI interaction and layout regression tests.
 - `src/ui.rs`: shared palette, fonts, vector icons, and reusable controls.
-- `src/ui/tui.rs`: terminal-UI language for connected screens: inverse-video tabs,
-  bracketed key-hint buttons and status-bar blocks. Key hints name real shortcuts only.
+- `src/ui/tui.rs`: terminal-UI language for connected screens: square frames with
+  titles in the top border, inverse-video tabs, bracketed key-hint buttons, cell
+  meters and sparklines. Key hints name real shortcuts only.
 - `src/ui/select.rs`: shared dropdown triggers and options with native popup,
   keyboard focus, and accessibility behavior.
 - `src/ui/docker.rs`: reference colors, embedded font families and measured controls.

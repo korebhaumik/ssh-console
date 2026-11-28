@@ -336,15 +336,11 @@ pub enum Icon {
     EyeOff,
     Search,
     Close,
-    Plus,
     Columns,
     Rows,
     Single,
     Maximize,
     Chart,
-    Activity,
-    Zap,
-    MemoryStick,
     Refresh,
     Copy,
     Download,
@@ -664,10 +660,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(6.0, 6.0), (18.0, 18.0)]);
             line(&[(18.0, 6.0), (6.0, 18.0)]);
         }
-        Icon::Plus => {
-            line(&[(12.0, 5.0), (12.0, 19.0)]);
-            line(&[(5.0, 12.0), (19.0, 12.0)]);
-        }
         Icon::Columns | Icon::Rows | Icon::Single => {
             rect(3.0, 21.0);
             if matches!(icon, Icon::Columns) {
@@ -682,35 +674,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(15.0, 4.0), (20.0, 4.0), (20.0, 9.0)]);
             line(&[(4.0, 15.0), (4.0, 20.0), (9.0, 20.0)]);
             line(&[(15.0, 20.0), (20.0, 20.0), (20.0, 15.0)]);
-        }
-        Icon::Activity => line(&[
-            (2.0, 12.0),
-            (6.0, 12.0),
-            (9.0, 3.0),
-            (14.0, 21.0),
-            (17.0, 12.0),
-            (22.0, 12.0),
-        ]),
-        Icon::Zap => line(&[
-            (13.0, 2.0),
-            (3.0, 14.0),
-            (11.0, 14.0),
-            (10.0, 22.0),
-            (21.0, 9.0),
-            (13.0, 9.0),
-            (13.0, 2.0),
-        ]),
-        Icon::MemoryStick => {
-            p.rect_stroke(
-                egui::Rect::from_min_max(at(2.0, 6.0), at(22.0, 17.0)),
-                2.0 * s,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            for x in [6.0, 10.0, 14.0, 18.0] {
-                line(&[(x, 10.0), (x, 13.0)]);
-                line(&[(x, 17.0), (x, 20.0)]);
-            }
         }
         Icon::Chart => {
             line(&[(3.0, 19.0), (3.0, 5.0)]);

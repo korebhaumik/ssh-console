@@ -131,6 +131,12 @@ impl Console {
         self.cpu_history = (0..40)
             .map(|i| 20.0 + (i as f64 / 3.0).sin() * 8.0)
             .collect();
+        self.net_history = (0..40)
+            .map(|i| {
+                let wave = (i as f64 / 4.0).sin();
+                (1.1e6 + wave * 3.0e5, 4.6e5 + wave * 1.4e5)
+            })
+            .collect();
         self.host_details = Some((parse_host_details("===HOST:system===\nLinux 6.8\nUbuntu 24.04.1 LTS\n===HOST:memory===\nCached: 131072 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n===HOST:disk===\n/dev/vda1 ext4 24012390 15392000 8620390 64% /\n/dev/vda1 100 18 82 18% /\n===HOST:network===\neth0 00000000 1\n===HOST:counters===\neth0: 48200000000 0 0 0 0 0 0 0 112900000000 0\n===HOST:sockets===\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 *:443 *:* users:((\"ghosttube\",pid=2,fd=4))\ntcp LISTEN 0 128 127.0.0.1:8080 *:* users:((\"docker-proxy\",pid=3,fd=5))\nudp UNCONN 0 0 127.0.0.53:53 *:* users:((\"systemd-resolve\",pid=4,fd=6))\n===HOST:processes===\n812 root 1.8 72600 dockerd\n993 root 0.7 68946 ghosttube\n1 root 0.3 12400 systemd\n19402 root 0.1 6200 sshd\n===HOST:firewall===\nStatus: active\n===HOST:fail2ban===\nNumber of jail: 1\nJail list: sshd\n").unwrap(), std::time::Instant::now()));
         let network = self
             .host_details
