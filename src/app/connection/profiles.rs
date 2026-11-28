@@ -199,9 +199,30 @@ impl Console {
             14.0,
             design::tone(ui, GREEN),
         );
+        // Saving credentials only applies to a remembered host, so the toggle
+        // appears only then and names what it saves.
+        let remember = self.form.remember;
+        let secret = if self.form.key { "key" } else { "password" };
+        let save_label = if note.width() >= 300.0 {
+            format!("Save {secret}")
+        } else {
+            "Save".to_owned()
+        };
+        let save_width = 26.0
+            + ui.fonts_mut(|f| {
+                f.layout_no_wrap(save_label.clone(), d::font(12.0, d::SANS), Color32::WHITE)
+                    .size()
+                    .x
+            });
         c::label(
             ui,
-            at(note.min, 32.0, 9.0, note.width() - 92.0, 22.0),
+            at(
+                note.min,
+                32.0,
+                9.0,
+                note.width() - 44.0 - if remember { save_width } else { 0.0 },
+                22.0,
+            ),
             if content.width() < 260.0 {
                 "Credentials"
             } else if self.form.remember && self.form.cache {
@@ -212,23 +233,32 @@ impl Console {
             11.0,
             p.muted,
         );
-        let remember = self.form.remember;
-        ui.add_enabled_ui(remember, |ui| {
+        if remember {
             l::checkbox(
                 ui,
-                at(note.min, note.width() - 59.0, 11.0, 50.0, 18.0),
+                at(
+                    note.min,
+                    note.width() - 9.0 - save_width,
+                    11.0,
+                    save_width,
+                    18.0,
+                ),
                 &mut self.form.cache,
-                "Save",
+                &save_label,
                 "save-credentials",
             )
-            .on_hover_text("Save credentials in a local file with owner-only access");
-        });
+            .on_hover_text(format!(
+                "Save the {secret} with this host in a local file with owner-only access"
+            ));
+        }
         c::slot(
             ui,
             note.shrink(12.0).translate(Vec2::new(0.0, 26.0)),
             "credential-note",
             |ui| {
-                let text = if self.form.remember && self.form.cache {
+                let text = if !self.form.remember {
+                    "Kept in memory for this session only. Turn on Remember this host to save them."
+                } else if self.form.cache {
                     "Stored locally on this Mac with owner-only access. The file is not encrypted."
                 } else {
                     "Credentials stay in memory for this session and are cleared on disconnect."

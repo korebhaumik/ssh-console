@@ -900,6 +900,43 @@ fn login_reference_geometry_matches_at_the_supplied_retina_scale() {
     }
 }
 #[test]
+fn credential_save_toggle_names_the_secret_and_follows_remember() {
+    let ctx = egui::Context::default();
+    let mut app = Console::with_context(&ctx);
+    app.qa_scene(&ctx, "key");
+    let frame = |app: &mut Console| {
+        let mut output = None;
+        for _ in 0..3 {
+            output = Some(ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1280.0, 820.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| app.login(ctx),
+            ));
+        }
+        output.unwrap()
+    };
+    let has = |output: &egui::FullOutput, label: &str| {
+        output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label))
+    };
+    app.form.remember = true;
+    assert!(has(&frame(&mut app), "Save key"));
+    app.form.key = false;
+    assert!(has(&frame(&mut app), "Save password"));
+    app.form.remember = false;
+    let output = frame(&mut app);
+    assert!(!has(&output, "Save password") && !has(&output, "Save"));
+    assert!(has(&output, "Session credentials"));
+}
+
+#[test]
 fn saved_host_cards_switch_authentication_and_new_host_clears_secrets() {
     let ctx = egui::Context::default();
     let mut app = Console::with_context(&ctx);
