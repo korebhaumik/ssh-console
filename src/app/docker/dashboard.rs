@@ -532,10 +532,7 @@ impl DockerSummary {
             order,
             running: list.iter().filter(|c| c.running()).count(),
             images: list.iter().map(|c| &c.image).collect::<HashSet<_>>().len(),
-            ports: list
-                .iter()
-                .map(|c| c.ports.split(',').filter(|p| !p.trim().is_empty()).count())
-                .sum(),
+            ports: list.iter().map(|c| c.port_mappings().len()).sum(),
             cpu: list.iter().map(Container::cpu_pct).sum(),
         }
     }
