@@ -84,6 +84,8 @@ pub struct Console {
     cpu_history: VecDeque<f64>,
     containers: Option<Result<Arc<[Container]>, String>>,
     docker_refreshing: bool,
+    /// Last Docker visibility sent to the backend, which skips stats while hidden.
+    docker_visible_sent: bool,
     query: String,
     filter: String,
     sort: String,
@@ -160,6 +162,7 @@ impl Console {
             cpu_history: VecDeque::new(),
             containers: None,
             docker_refreshing: false,
+            docker_visible_sent: false,
             query: String::new(),
             filter: "all".into(),
             sort: "status".into(),
@@ -339,6 +342,7 @@ impl Console {
         self.backdrop.clear();
         self.notice = None;
         self.docker_refreshing = false;
+        self.docker_visible_sent = false;
     }
     fn events(&mut self, ctx: &egui::Context) {
         let mut events = vec![];
@@ -589,6 +593,10 @@ impl eframe::App for Console {
         }
         if self.phase == Phase::Connected {
             self.workspace(ctx);
+            if self.docker_view != self.docker_visible_sent {
+                self.docker_visible_sent = self.docker_view;
+                self.send(Command::DockerVisible(self.docker_view));
+            }
         } else {
             self.login(ctx);
         }

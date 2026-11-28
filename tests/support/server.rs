@@ -103,12 +103,13 @@ impl server::Handler for Fixture {
         let output = if cmd.starts_with("docker exec -it") {
             session.data(channel, b"root@container:/# ".as_slice())?;
             return Ok(());
-        } else if cmd == "cat /proc/stat | head -5" {
-            "cpu 100 0 50 800 50 0 0 0\n".to_string()
         } else if cmd.contains("===HOST:system===") {
             "===HOST:system===\nLinux 6.8\nFixture Linux\n===HOST:network===\neth0 00000000 1\n===HOST:counters===\neth0: 10000 0 0 0 0 0 0 0 20000 0\n===HOST:sockets===\ntcp LISTEN 0 128 0.0.0.0:22 *:* users:((\"sshd\",pid=1,fd=3))\n===HOST:processes===\n1 root 0.1 1024 sshd\n===HOST:firewall===\nERROR: permission denied\n===HOST:fail2ban===\nunavailable: fail2ban is not installed\n".into()
         } else if cmd.contains("===METRICS_SEP===") {
-            "cpu 130 0 60 850 60 0 0 0\n===METRICS_SEP===\nMem: 8589934592 2147483648 1073741824 0 1073741824 6442450944\n===METRICS_SEP===\nFilesystem 1B Used Avail Use% Mounted\n/dev/sda 100000000000 20000000000 80000000000 20% /\n===METRICS_SEP===\n86460 2\n0.5 0.4 0.3 1/2 9\n===METRICS_SEP===\nfixture-vm\n4".into()
+            format!(
+                "cpu 100 0 50 800 50 0 0 0\n===METRICS_SAMPLE===\n{}",
+                "cpu 130 0 60 850 60 0 0 0\n===METRICS_SEP===\nMem: 8589934592 2147483648 1073741824 0 1073741824 6442450944\n===METRICS_SEP===\nFilesystem 1B Used Avail Use% Mounted\n/dev/sda 100000000000 20000000000 80000000000 20% /\n===METRICS_SEP===\n86460 2\n0.5 0.4 0.3 1/2 9\n===METRICS_SEP===\nfixture-vm\n4"
+            )
         } else if cmd.starts_with("docker ps") {
             "{\"ID\":\"abc123def456\",\"Names\":\"web\",\"Image\":\"nginx:alpine\",\"State\":\"running\",\"Status\":\"Up 2 hours\",\"Ports\":\"0.0.0.0:8080->80/tcp\"}\n".into()
         } else if cmd.starts_with("docker stats") {

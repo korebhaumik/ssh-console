@@ -193,6 +193,31 @@ pub fn docker_shell(id: &str) -> Result<String> {
 
 pub const METRICS_COMMAND: &str = "cat /proc/stat | head -5; echo '===METRICS_SEP==='; free -b; echo '===METRICS_SEP==='; df -B1 /; echo '===METRICS_SEP==='; cat /proc/uptime; cat /proc/loadavg; echo '===METRICS_SEP==='; hostname; nproc";
 
+/// One remote command samples CPU counters twice, so each poll opens one channel.
+pub fn metrics_sample_command() -> String {
+    format!("head -5 /proc/stat; echo '{METRICS_SAMPLE}'; sleep 0.5; {METRICS_COMMAND}")
+}
+const METRICS_SAMPLE: &str = "===METRICS_SAMPLE===";
+
+/// Splits `metrics_sample_command` output into the two samples `parse_metrics` compares.
+pub fn parse_metrics_sample(text: &str) -> Result<Metrics> {
+    let (first, second) = text.split_once(METRICS_SAMPLE).ok_or_else(|| {
+        anyhow::anyhow!("Host telemetry requires Linux /proc, free, df and nproc")
+    })?;
+    parse_metrics(first, second)
+}
+
+/// Fills stats for running containers from the previous snapshot when a poll
+/// skipped `docker stats`, so hidden-view polling never blanks known values.
+pub fn carry_stats(containers: &mut [Container], previous: &[Container]) {
+    for c in containers.iter_mut().filter(|c| c.running()) {
+        if let Some(old) = previous.iter().find(|old| old.id == c.id) {
+            c.cpu.clone_from(&old.cpu);
+            c.memory.clone_from(&old.memory);
+        }
+    }
+}
+
 pub fn cpu_times(s: &str) -> Option<(f64, f64)> {
     let numbers: Vec<f64> = s
         .lines()
@@ -481,6 +506,37 @@ mod tests {
         assert_eq!(m.load, [1.2, 0.5, 0.3]);
         assert_eq!(m.hostname, "server");
         assert!(parse_metrics("", "").is_err());
+    }
+    #[test]
+    fn single_command_metrics_sample_splits_both_readings() {
+        let second = "cpu 130 0 60 850 60 0 0 0 25 0\n===METRICS_SEP===\nMem: 1000 400 200 0 400 600\n===METRICS_SEP===\nFilesystem 1B Used Avail Use% Mounted\n/dev/sda 2000 500 1500 25% /\n===METRICS_SEP===\n86460.5 2\n1.2 0.5 0.3 1/2 9\n===METRICS_SEP===\nserver\n4";
+        let text = format!("cpu 100 0 50 800 50 0 0 0 20 0\n{METRICS_SAMPLE}\n{second}");
+        assert!((parse_metrics_sample(&text).unwrap().cpu - 40.0).abs() < 0.01);
+        assert!(parse_metrics_sample(second).is_err());
+        assert!(metrics_sample_command().contains(METRICS_SAMPLE));
+    }
+    #[test]
+    fn hidden_polls_keep_stats_only_for_running_containers() {
+        let container = |id: &str, state: &str, cpu: &str| Container {
+            id: id.into(),
+            state: state.into(),
+            cpu: cpu.into(),
+            memory: cpu.into(),
+            ..Default::default()
+        };
+        let previous = [
+            container("aaa", "running", "5%"),
+            container("bbb", "running", "7%"),
+        ];
+        let mut current = [
+            container("aaa", "running", ""),
+            container("bbb", "exited", ""),
+            container("ccc", "running", ""),
+        ];
+        carry_stats(&mut current, &previous);
+        assert_eq!(current[0].cpu, "5%");
+        assert_eq!(current[1].cpu, "");
+        assert_eq!(current[2].cpu, "");
     }
     #[test]
     fn docker_stats_match_by_name_and_ignore_malformed_data() {
