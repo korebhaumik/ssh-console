@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=12.0
 ./scripts/cargo.sh build --release --locked
+./scripts/build-icon.sh
 bundle="$PWD/dist/Console.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 mkdir -p "$bundle/Contents/Resources/Licenses"
