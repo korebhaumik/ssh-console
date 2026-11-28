@@ -6,17 +6,20 @@ use design::{
 };
 impl Console {
     pub(in crate::app) fn container_window(&mut self, ctx: &egui::Context) {
-        let Some(mut container) = self.selected_container.clone() else {
+        let Some(selected) = &self.selected_container else {
             self.backdrop.clear();
             return;
         };
+        // Prefer the latest polled record; copy it once per frame because the
+        // modal body below needs `&mut self` for actions.
+        let container = match &self.containers {
+            Some(Ok(containers)) => containers.iter().find(|item| item.id == selected.id),
+            _ => None,
+        }
+        .unwrap_or(selected)
+        .clone();
         if !self.backdrop.show(ctx) {
             return;
-        }
-        if let Some(Ok(containers)) = &self.containers
-            && let Some(current) = containers.iter().find(|item| item.id == container.id)
-        {
-            container = current.clone();
         }
         let width = (ctx.content_rect().width() - 32.0).min(1140.0);
         let height = (ctx.content_rect().height() * 0.88).min(790.0);

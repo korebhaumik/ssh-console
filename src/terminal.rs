@@ -173,46 +173,51 @@ impl Terminal {
         if mouse && response.hovered() {
             let mode = self.parser.screen().mouse_protocol_mode();
             let encoding = self.parser.screen().mouse_protocol_encoding();
-            for event in ui.input(|i| i.events.clone()) {
-                if let egui::Event::PointerButton {
-                    pos,
-                    button,
-                    pressed,
-                    modifiers,
-                } = event
-                {
-                    let (r, c) = cell_at(pos);
-                    let code = match button {
-                        egui::PointerButton::Primary => 0,
-                        egui::PointerButton::Middle => 1,
-                        _ => 2,
-                    };
-                    if pressed || mode != vt100::MouseProtocolMode::Press {
-                        input.extend(mouse_bytes(
-                            code + if modifiers.ctrl { 16 } else { 0 },
-                            c + 1,
-                            r + 1,
+            // Borrow this frame's events instead of copying them; the body only
+            // encodes bytes and never re-enters the context.
+            ui.input(|i| {
+                let down = i.pointer.primary_down();
+                for event in &i.events {
+                    match *event {
+                        egui::Event::PointerButton {
+                            pos,
+                            button,
                             pressed,
-                            encoding,
-                        ));
+                            modifiers,
+                        } => {
+                            let (r, c) = cell_at(pos);
+                            let code = match button {
+                                egui::PointerButton::Primary => 0,
+                                egui::PointerButton::Middle => 1,
+                                _ => 2,
+                            };
+                            if pressed || mode != vt100::MouseProtocolMode::Press {
+                                input.extend(mouse_bytes(
+                                    code + if modifiers.ctrl { 16 } else { 0 },
+                                    c + 1,
+                                    r + 1,
+                                    pressed,
+                                    encoding,
+                                ));
+                            }
+                        }
+                        egui::Event::PointerMoved(pos)
+                            if mode == vt100::MouseProtocolMode::AnyMotion
+                                || (mode == vt100::MouseProtocolMode::ButtonMotion && down) =>
+                        {
+                            let (r, c) = cell_at(pos);
+                            input.extend(mouse_bytes(
+                                if down { 32 } else { 35 },
+                                c + 1,
+                                r + 1,
+                                true,
+                                encoding,
+                            ));
+                        }
+                        _ => {}
                     }
                 }
-                if let egui::Event::PointerMoved(pos) = event {
-                    let down = ui.input(|i| i.pointer.primary_down());
-                    if mode == vt100::MouseProtocolMode::AnyMotion
-                        || (mode == vt100::MouseProtocolMode::ButtonMotion && down)
-                    {
-                        let (r, c) = cell_at(pos);
-                        input.extend(mouse_bytes(
-                            if down { 32 } else { 35 },
-                            c + 1,
-                            r + 1,
-                            true,
-                            encoding,
-                        ));
-                    }
-                }
-            }
+            });
         } else {
             if response.drag_started()
                 && let Some(pos) = ui.input(|i| i.pointer.press_origin())
@@ -702,6 +707,46 @@ mod tests {
         let cell = (texts[2].0 - texts[1].0) / 4.0;
         assert!(cell > 0.0);
         assert!((texts[4].0 - texts[3].0 - 2.0 * cell).abs() < 0.01);
+    }
+    #[test]
+    fn mouse_reporting_encodes_clicks_from_borrowed_events() {
+        let ctx = egui::Context::default();
+        crate::ui::install(&ctx);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut terminal = Terminal::new(4, "mouse".into(), None);
+        terminal.feed(b"\x1b[?1000h\x1b[?1006h", None);
+        let pos = Pos2::new(100.0, 100.0);
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 400.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| terminal.ui(ui, Some(&tx)));
+                },
+            );
+        }
+        let mut sent = vec![];
+        while let Ok(command) = rx.try_recv() {
+            if let Command::Input(4, bytes) = command {
+                sent.extend(bytes);
+            }
+        }
+        let sent = String::from_utf8(sent).unwrap();
+        assert!(
+            sent.starts_with("\x1b[<0;") && sent.ends_with('M'),
+            "{sent:?}"
+        );
     }
     #[test]
     fn input_controls_and_application_cursors() {
