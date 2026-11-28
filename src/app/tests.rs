@@ -625,10 +625,11 @@ fn shared_header_switches_views_and_themes_without_replacing_terminals() {
             let active = app.active;
             let selected = |output: &egui::FullOutput, label: &str| {
                 let pos = text_position(output, label);
-                let color = design::docker::Colors::new(ctx.style().visuals.dark_mode).selected;
+                // Selected views are inverse-video blocks in the accent colour.
+                let color = design::docker::Colors::new(ctx.style().visuals.dark_mode).blue;
                 assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect.contains(pos) && r.fill == color)), "{label} is not highlighted");
             };
-            selected(&output, "Terminals 1");
+            selected(&output, "1:terminals(1)");
             let check_host_copy = |app: &mut Console, output: &egui::FullOutput| {
                 let pos = text_position(output, &app.connection);
                 let mut copied = false;
@@ -653,10 +654,10 @@ fn shared_header_switches_views_and_themes_without_replacing_terminals() {
             };
             check_host_copy(&mut app, &output);
             let labels = [
-                "Terminals 1",
-                "Docker 3",
-                "Appearance",
-                "Disconnect",
+                "1:terminals(1)",
+                "2:docker(3)",
+                "appearance",
+                "disconnect",
                 "[ssh active]",
             ];
             let terminal_positions: Vec<_> = labels
@@ -675,10 +676,10 @@ fn shared_header_switches_views_and_themes_without_replacing_terminals() {
                     _ => None,
                 })
                 .expect("shared footer status missing");
-            click_at(&mut app, &ctx, size, text_position(&output, "Docker 3"));
+            click_at(&mut app, &ctx, size, text_position(&output, "2:docker(3)"));
             assert!(app.docker_view);
             let output = docker_frame(&mut app, &ctx, size, vec![]);
-            selected(&output, "Docker 3");
+            selected(&output, "2:docker(3)");
             check_host_copy(&mut app, &output);
             for (label, expected) in labels.iter().zip(terminal_positions) {
                 assert_eq!(
@@ -700,13 +701,18 @@ fn shared_header_switches_views_and_themes_without_replacing_terminals() {
                         })
                         .unwrap()
             );
-            click_at(&mut app, &ctx, size, text_position(&output, "Terminals 1"));
+            click_at(
+                &mut app,
+                &ctx,
+                size,
+                text_position(&output, "1:terminals(1)"),
+            );
             assert!(!app.docker_view);
             let output = docker_frame(&mut app, &ctx, size, vec![]);
-            selected(&output, "Terminals 1");
+            selected(&output, "1:terminals(1)");
             assert_eq!(snapshot(&app), before);
             assert_eq!(app.active, active);
-            click_at(&mut app, &ctx, size, text_position(&output, "Appearance"));
+            click_at(&mut app, &ctx, size, text_position(&output, "appearance"));
             let output = docker_frame(&mut app, &ctx, size, vec![]);
             assert!(egui::Popup::is_any_open(&ctx));
             let theme = if scene.ends_with("light") {

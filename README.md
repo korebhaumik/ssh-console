@@ -76,6 +76,7 @@ Runtime memory measurements and profiling instructions are documented in
 
 | Shortcut | Action |
 | --- | --- |
+| ⌘1 / ⌘2 | Terminals / Docker view |
 | ⌘T | New host terminal |
 | ⌘W | Close focused terminal |
 | ⌘D / ⇧⌘D | Side-by-side / stacked split |

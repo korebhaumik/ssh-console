@@ -533,6 +533,12 @@ impl Console {
         {
             return;
         }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num1)) {
+            self.docker_view = false;
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num2)) {
+            self.docker_view = true;
+        }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::T)) {
             self.new_terminal(None);
         }

@@ -57,6 +57,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/app/fixtures.rs`: synthetic scenes, compiled only for tests or `qa`.
 - `src/app/tests.rs`: headless UI interaction and layout regression tests.
 - `src/ui.rs`: shared palette, fonts, vector icons, and reusable controls.
+- `src/ui/tui.rs`: terminal-UI language for connected screens: inverse-video tabs,
+  bracketed key-hint buttons and status-bar blocks. Key hints name real shortcuts only.
 - `src/ui/select.rs`: shared dropdown triggers and options with native popup,
   keyboard focus, and accessibility behavior.
 - `src/ui/docker.rs`: reference colors, embedded font families and measured controls.
