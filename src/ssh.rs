@@ -354,9 +354,9 @@ async fn shell(
 /// shell for it, so these intervals bound the client's own load on the server.
 const DOCKER_VISIBLE_SECS: u64 = 5;
 const DOCKER_HIDDEN_SECS: u64 = 15;
-const HOST_DETAILS_SECS: u64 = 10;
+pub const HOST_DETAILS_SECS: u64 = 10;
 /// Security status is refreshed on every sixth host-details poll (once a minute).
-const SECURITY_EVERY_POLLS: u64 = 6;
+pub const SECURITY_EVERY_POLLS: u64 = 6;
 
 async fn run(session: Session, mut commands: mpsc::UnboundedReceiver<Command>, events: Events) {
     let session = Arc::new(session);

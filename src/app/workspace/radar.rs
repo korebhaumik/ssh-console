@@ -69,22 +69,28 @@ impl Console {
             },
         );
         w::line(ui, w::at(p, 14.0, 0.0, width - 28.0, height), height - 53.0);
+        // This panel shows the host-details snapshot, so it reports that cadence.
+        use crate::ssh::{HOST_DETAILS_SECS, SECURITY_EVERY_POLLS};
+        let sampler = if self.host_details_error.is_some() {
+            "Sampler: unavailable".to_owned()
+        } else {
+            format!("Sampler: every {HOST_DETAILS_SECS}s")
+        };
+        let detail = self.host_details_error.clone().unwrap_or_else(|| {
+            format!(
+                "Read-only Linux host snapshot every {HOST_DETAILS_SECS}s; \
+                 firewall and fail2ban every {}s",
+                HOST_DETAILS_SECS * SECURITY_EVERY_POLLS
+            )
+        });
         w::label(
             ui,
             w::at(p, 14.0, height - 40.0, 170.0, 26.0),
-            if self.host_details_error.is_some() {
-                "Sampler: unavailable"
-            } else {
-                "Sampler: 3000ms"
-            },
+            sampler,
             10.0,
             c.faint,
         )
-        .on_hover_text(
-            self.host_details_error
-                .as_deref()
-                .unwrap_or("Read-only Linux host snapshot"),
-        );
+        .on_hover_text(detail);
         if w::button(
             ui,
             w::at(p, width - 221.0, height - 40.0, 207.0, 26.0),
