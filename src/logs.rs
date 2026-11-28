@@ -85,6 +85,40 @@ fn parse_line(raw: &str) -> Line {
         json,
     }
 }
+/// Lines of a `--since` reply that are not already shown. Entries older than the
+/// newest shown timestamp are repeats; entries at that exact time are repeats
+/// only as many times as they are already shown.
+fn new_entries<'a>(existing: &[Line], incoming: &'a str) -> Vec<&'a str> {
+    let time = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+    let Some(newest) = existing.last().and_then(|l| time(&l.timestamp)) else {
+        return incoming.lines().collect();
+    };
+    let mut boundary: Vec<&str> = existing
+        .iter()
+        .rev()
+        .take_while(|l| time(&l.timestamp) == Some(newest))
+        .map(|l| l.raw.as_str())
+        .collect();
+    incoming
+        .lines()
+        .filter(|raw| {
+            let stamp = TIMESTAMP.captures(raw).and_then(|c| time(&c[1]));
+            match stamp {
+                Some(stamp) if stamp < newest => false,
+                Some(stamp) if stamp == newest => {
+                    match boundary.iter().position(|shown| shown == raw) {
+                        Some(i) => {
+                            boundary.swap_remove(i);
+                            false
+                        }
+                        None => true,
+                    }
+                }
+                _ => true,
+            }
+        })
+        .collect()
+}
 fn level_color(level: &str) -> Color32 {
     match level {
         "error" => Color32::from_rgb(248, 113, 113),
@@ -115,6 +149,8 @@ pub struct Logs {
     expanded: HashSet<usize>,
     pub request: u64,
     loading: bool,
+    /// The in-flight request asked only for entries since the newest shown one.
+    delta: bool,
     dirty: bool,
     last_poll: Instant,
     visible: Vec<usize>,
@@ -195,6 +231,7 @@ impl Logs {
             expanded: HashSet::new(),
             request: 0,
             loading: false,
+            delta: false,
             dirty: true,
             last_poll: Instant::now(),
             visible: vec![],
@@ -205,7 +242,12 @@ impl Logs {
     }
     pub fn receive(&mut self, result: Result<String, String>) {
         self.loading = false;
+        let delta = std::mem::take(&mut self.delta);
         match result {
+            Ok(text) if delta => {
+                self.append(&text);
+                self.error = None;
+            }
             Ok(text) => {
                 // Docker returns a complete tail on each refresh, often unchanged.
                 if self.text != text {
@@ -234,6 +276,48 @@ impl Logs {
             }
             Err(err) => self.error = Some(err),
         }
+    }
+    /// Appends a `--since` reply: parses only new entries and keeps the tail size.
+    fn append(&mut self, text: &str) {
+        let fresh = new_entries(&self.lines, text);
+        if fresh.is_empty() {
+            return;
+        }
+        self.lines.extend(fresh.into_iter().map(parse_line));
+        let excess = self
+            .lines
+            .len()
+            .saturating_sub(self.options.tail.clamp(10, 5000) as usize);
+        if excess > 0 {
+            self.lines.drain(..excess);
+            self.expanded = self
+                .expanded
+                .iter()
+                .filter_map(|&i| i.checked_sub(excess))
+                .collect();
+        }
+        self.text = self
+            .lines
+            .iter()
+            .map(|l| l.raw.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.level_counts = ["error", "warn", "info", "debug"]
+            .map(|level| self.lines.iter().filter(|l| l.level == level).count());
+        self.filter_key = None;
+        self.scroll_to_top = self.autoscroll;
+    }
+    /// Newest shown timestamp, when a live refresh can ask only for later entries.
+    fn delta_since(&self) -> Option<String> {
+        (!self.dirty
+            && self.live
+            && self.error.is_none()
+            && self.options.timestamps
+            && self.options.until.trim().is_empty())
+        .then(|| self.lines.last())
+        .flatten()
+        .map(|line| line.timestamp.clone())
+        .filter(|timestamp| !timestamp.is_empty())
     }
     fn filter_lines(&mut self) {
         let query = self.query.to_lowercase();
@@ -264,14 +348,23 @@ impl Logs {
             && (self.dirty || (self.live && self.last_poll.elapsed() >= LIVE_POLL))
         {
             *sequence += 1;
+            let since = self.delta_since();
             self.request = *sequence;
             self.loading = true;
+            self.delta = since.is_some();
             self.dirty = false;
             self.last_poll = Instant::now();
             backend.send(Command::Logs {
                 request: self.request,
                 container: self.container.clone(),
-                options: self.options.clone(),
+                options: match since {
+                    // Docker's `--since` is inclusive; `new_entries` drops repeats.
+                    Some(since) => LogsOptions {
+                        since,
+                        ..self.options.clone()
+                    },
+                    None => self.options.clone(),
+                },
             });
         }
     }
@@ -403,6 +496,51 @@ mod tests {
         );
         assert_eq!(logs.lines[0].message, payload);
         assert_eq!(logs.text, format!("2026-10-26T12:00:00Z {payload}"));
+    }
+
+    #[test]
+    fn live_refresh_appends_only_new_entries_and_keeps_the_tail() {
+        let mut logs = Logs::new("container".into());
+        logs.options.tail = 10;
+        let line = |n: u32| format!("2026-10-26T10:00:{n:02}.5Z INFO entry {n}");
+        logs.receive(Ok((0..10).map(line).collect::<Vec<_>>().join("\n")));
+        logs.expanded.insert(9);
+        logs.dirty = false;
+        assert_eq!(
+            logs.delta_since().as_deref(),
+            Some("2026-10-26T10:00:09.5Z")
+        );
+        logs.delta = true;
+        // Docker's inclusive `--since` repeats the newest entry; a second entry
+        // with the same time is new.
+        logs.receive(Ok(format!(
+            "{}\n2026-10-26T10:00:09.500Z INFO twin\n{}\n{}",
+            line(9),
+            line(10),
+            line(11)
+        )));
+        assert_eq!(logs.lines.len(), 10);
+        assert_eq!(logs.lines[0].raw, line(3));
+        assert_eq!(logs.lines[6].raw, line(9));
+        assert_eq!(logs.lines[7].message, "INFO twin");
+        assert_eq!(logs.lines[9].raw, line(11));
+        assert_eq!(logs.expanded, HashSet::from([6]));
+        assert!(!logs.delta);
+        // Older or repeated entries change nothing.
+        logs.delta = true;
+        logs.filter_key = Some((String::new(), "all".into()));
+        logs.receive(Ok(format!("{}\n{}", line(4), line(11))));
+        assert_eq!(logs.lines.len(), 10);
+        assert!(logs.filter_key.is_some());
+        // Changed options, an end time or hidden timestamps fetch the full tail.
+        logs.options.until = "2026-10-27".into();
+        assert!(logs.delta_since().is_none());
+        logs.options.until.clear();
+        logs.options.timestamps = false;
+        assert!(logs.delta_since().is_none());
+        logs.options.timestamps = true;
+        logs.dirty = true;
+        assert!(logs.delta_since().is_none());
     }
 
     #[test]
