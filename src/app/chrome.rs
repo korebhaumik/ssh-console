@@ -168,17 +168,16 @@ impl Console {
                     w::px(3.0),
                     c.green,
                 );
-                let mut status = self.connection.clone();
+                // Segments in priority order. When they do not fit, whole
+                // segments are dropped from the end instead of cutting one mid-word.
+                let mut segments = vec![self.connection.clone()];
                 if let Some(m) = &self.metrics {
-                    status.push_str(&format!(
-                        "  |  up {}  |  1m: {:.2}",
-                        uptime(m.uptime),
-                        m.load[0]
-                    ));
+                    segments.push(format!("up {}", uptime(m.uptime)));
+                    segments.push(format!("1m: {:.2}", m.load[0]));
                 }
                 if let Some(Ok(containers)) = &self.containers {
-                    status.push_str(&format!(
-                        "  |  docker: {} {}",
+                    segments.push(format!(
+                        "docker: {} {}",
                         containers.len(),
                         if containers.len() == 1 {
                             "container"
@@ -194,12 +193,19 @@ impl Console {
                         r.map(|r| format!("{}/s", traffic_bytes(r)))
                             .unwrap_or_else(|| "sampling…".into())
                     };
-                    status.push_str(&format!(
-                        "  |  rx: {} • tx: {}",
-                        rate(n.rx_rate),
-                        rate(n.tx_rate)
-                    ));
+                    segments.push(format!("rx: {} • tx: {}", rate(n.rx_rate), rate(n.tx_rate)));
                 }
+                const SEPARATOR: &str = "  |  ";
+                let measure = |text: &str| {
+                    ui.painter()
+                        .layout_no_wrap(text.to_owned(), w::font(11.0), c.muted)
+                        .size()
+                        .x
+                };
+                let available = w::px(width - 230.0);
+                let widths: Vec<f32> = segments.iter().map(|s| measure(s)).collect();
+                let shown = fitting_segments(&widths, measure(SEPARATOR), available);
+                let status = segments[..shown].join(SEPARATOR);
                 w::label(
                     ui,
                     w::at(p, 28.0, 0.0, width - 230.0, 28.0),
@@ -228,5 +234,32 @@ impl Console {
                         1000 - now.timestamp_subsec_millis().min(999),
                     )));
             });
+    }
+}
+
+/// How many leading segments fit in `available` when joined by a separator of
+/// `separator` width. The first segment is always kept (and may be elided).
+fn fitting_segments(widths: &[f32], separator: f32, available: f32) -> usize {
+    let mut used = 0.0;
+    for (index, width) in widths.iter().enumerate() {
+        used += width + if index > 0 { separator } else { 0.0 };
+        if used > available {
+            return index.max(1).min(widths.len());
+        }
+    }
+    widths.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fitting_segments;
+    #[test]
+    fn status_segments_drop_whole_items_from_the_end() {
+        let widths = [100.0, 40.0, 40.0, 80.0];
+        assert_eq!(fitting_segments(&widths, 10.0, 500.0), 4);
+        assert_eq!(fitting_segments(&widths, 10.0, 200.0), 3);
+        assert_eq!(fitting_segments(&widths, 10.0, 199.0), 2);
+        assert_eq!(fitting_segments(&widths, 10.0, 50.0), 1);
+        assert_eq!(fitting_segments(&[], 10.0, 50.0), 0);
     }
 }
