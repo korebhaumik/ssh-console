@@ -196,9 +196,9 @@ impl Console {
                         {
                             self.host_banner(
                                 ui,
-                                w::at(content.min, 16.0, 16.0, width - 32.0, 96.0),
+                                w::at(content.min, 16.0, 12.0, width - 32.0, 40.0),
                             );
-                            content.min.y += w::px(112.0);
+                            content.min.y += w::px(52.0);
                         }
                         self.terminal_pane(ui, content, id, false);
                     }

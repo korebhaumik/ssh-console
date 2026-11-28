@@ -27,7 +27,9 @@ pub(super) fn show(ui: &mut egui::Ui, value: &Value, filter: &mut String) {
         }
     });
     section(ui, Icon::Key, "Environment", |ui| {
-        ui.add(design::field(filter, "Filter keys or values…").desired_width(ui.available_width()));
+        ui.add(
+            design::field(ui, filter, "Filter keys or values…").desired_width(ui.available_width()),
+        );
         let query = filter.to_lowercase();
         let env: Vec<_> = value
             .pointer("/Config/Env")
@@ -125,7 +127,9 @@ pub(super) fn show(ui: &mut egui::Ui, value: &Value, filter: &mut String) {
 fn section(ui: &mut egui::Ui, icon: Icon, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     design::card(ui).inner_margin(14.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
+        // Console modals zero the item spacing; sections restore a readable rhythm so
+        // icons, titles and mount chips do not touch.
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
         ui.horizontal(|ui| {
             design::icon(ui, icon, design::palette(ui).blue, 16.0);
             ui.label(RichText::new(title).strong().size(13.0));
@@ -139,9 +143,11 @@ fn section(ui: &mut egui::Ui, icon: Icon, title: &str, body: impl FnOnce(&mut eg
 fn property(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal_top(|ui| {
         let key_width = (ui.available_width() * 0.25).clamp(100.0, 190.0);
+        // Match the value's first monospace row so key and value share a baseline.
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&egui::FontId::monospace(11.0)));
         design::truncated_label(
             ui,
-            egui::vec2(key_width, 18.0),
+            egui::vec2(key_width, row),
             RichText::new(label).size(11.0).weak(),
         )
         .on_hover_text(label);

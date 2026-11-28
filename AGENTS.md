@@ -8,10 +8,31 @@ on Tokio. Keep the blue/zinc appearance, both themes, accessibility, native
 file dialogs, and the existing workflows. `README.md` defines the supported
 features and shortcuts; `docs/UI.md` describes the visual language.
 
-Work on a `codex/<description>` branch unless the user specifies another branch.
 Inspect `git status` before editing and preserve existing work. Do not commit to
 or push `main`, reset changes, rewrite history, or publish without authorization.
 Do not launch or terminate the user's app or connect to saved hosts to test.
+
+## Branches, commits and pull requests
+
+- Branch names: `type/kebab-case-description` (for example `fix/login-small-window`),
+  using the commit types below; lowercase and hyphens only. Name branches by the
+  kind of change, never by the tool that made it (no `codex/` or `claude/`
+  prefixes). Add `-dev`/`-prod` only for a hotfix to that environment. Branch
+  first; never commit directly to `main` or other long-lived branches.
+- Commits: Conventional Commits, `type(scope): summary` with types `feat`, `fix`,
+  `refactor`, `chore`, `docs`, `test`, `perf`, `ci`, `build`; imperative, lowercase,
+  no trailing period, subject ≤ 72 characters. Keep messages to 1–2 lines; add a
+  second line only for essential context such as a breaking change.
+- Pull requests: one functionality per PR (if the title needs "and", split it).
+  Keep pure refactors/renames separate from behaviour changes; docs and tests ship
+  with the change they cover; unrelated fixes get their own branch and PR. Aim for
+  under ~400 changed lines excluding tests and lockfiles, or explain why it cannot
+  be split. Stack dependent work and name the base under "Depends on".
+- PR title uses the commit format and becomes the squash-merge commit. Keep the
+  description to one screen: What, Why, Changes (3–6 bullets), Testing, optional
+  Depends on. Describe behaviour and motivation, not a file list; no pasted code
+  or long logs. Call out anything a reviewer or deployer must do (env changes,
+  migrations, redeploys) explicitly.
 
 ## Architecture and ownership
 
@@ -38,7 +59,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `src/ui/select.rs`: shared dropdown triggers and options with native popup,
   keyboard focus, and accessibility behavior.
 - `src/ui/docker.rs`: reference colors, embedded font families and measured controls.
-- `src/ui/console.rs`: console modal colors, typography, buttons, fields and slots.
+- `src/ui/console.rs`: console modal colors, typography, buttons, fields, trailing
+  labels and slots.
 - `src/ui/login.rs`: login canvas, fields, checkbox and gradient connect control.
 - `src/ui/workspace.rs`: terminal reference scale, typography and measured controls.
 - `src/ui/loading.rs`: prompt cursors, character-cell skeletons and console loading buffers.
@@ -98,6 +120,8 @@ left-aligned text, bounded long values, and functional native controls. The term
 reference is a 1440×900 design canvas scaled by 8/9 to 1280×800 native points;
 keep its scale local to workspace controls and PTY cell measurements, not egui's
 Retina zoom. Compact workspaces retain telemetry access through the chart control.
+Short login windows tighten margins and hide the read-only SSH command preview so
+the password form fits without a field cut at the scroll edge.
 Quick actions target the focused live shell and Clear sends Ctrl+L; do not inject
 prototype output, shell versions, CWDs, PTY names, latency or security claims.
 The SSH handler publishes only cipher names and verified public fingerprints;

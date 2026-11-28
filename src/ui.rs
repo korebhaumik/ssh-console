@@ -269,10 +269,11 @@ pub fn truncated_label(
     )
     .inner
 }
-pub fn field<'a>(value: &'a mut String, hint: &'a str) -> egui::TextEdit<'a> {
+pub fn field<'a>(ui: &egui::Ui, value: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
     egui::TextEdit::singleline(value)
         .font(FontId::monospace(12.0))
-        .hint_text(hint)
+        // An explicit color keeps hints faint inside styles that override text color.
+        .hint_text(RichText::new(hint).color(palette(ui).faint))
         .margin(egui::Margin::symmetric(11, 9))
         .min_size(Vec2::new(0.0, 36.0))
 }

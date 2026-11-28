@@ -1,3 +1,5 @@
+//! One-line host identity above a single host shell. Load, memory and disk live
+//! in the telemetry panel, so the banner stays compact to leave rows for the PTY.
 use super::*;
 impl Console {
     pub(super) fn host_banner(&self, ui: &mut egui::Ui, rect: Rect) {
@@ -21,12 +23,12 @@ impl Console {
             .unwrap_or_else(|| "Connected Linux host".into());
         w::strong(
             ui,
-            w::at(rect.min, 12.0, 10.0, width - 150.0, 18.0),
+            w::at(rect.min, 12.0, 11.0, width - 164.0, 18.0),
             system,
             11.0,
             c.blue,
         );
-        let hostname = w::at(rect.min, width - 140.0, 12.0, 128.0, 18.0);
+        let hostname = w::at(rect.min, width - 140.0, 11.0, 128.0, 18.0);
         d::panel(
             ui,
             hostname,
@@ -40,45 +42,6 @@ impl Console {
             &m.hostname,
             10.0,
             c.green,
-        );
-        let memory = m
-            .mem
-            .as_ref()
-            .map(|mem| {
-                format!(
-                    "Memory: {:.1}% ({:.0}M/{:.0}M)",
-                    mem.pct,
-                    mem.used / 1048576.0,
-                    mem.total / 1048576.0
-                )
-            })
-            .unwrap_or_else(|| "Memory: —".into());
-        let disk = m
-            .disk
-            .as_ref()
-            .map(|disk| format!("Disk /: {:.1}% of {:.1}GB", disk.pct, disk.total / 1e9))
-            .unwrap_or_else(|| "Disk /: —".into());
-        let texts = [
-            format!("Load: {:.2}, {:.2}, {:.2}", m.load[0], m.load[1], m.load[2]),
-            memory,
-            disk,
-        ];
-        let column = (width - 24.0) / 3.0;
-        for (i, text) in texts.into_iter().enumerate() {
-            w::label(
-                ui,
-                w::at(rect.min, 12.0 + i as f32 * column, 38.0, column - 8.0, 20.0),
-                text,
-                11.0,
-                c.muted,
-            );
-        }
-        w::label(
-            ui,
-            w::at(rect.min, 12.0, 68.0, width - 24.0, 18.0),
-            "Type a command, or click a Quick Exec snippet below.",
-            10.0,
-            c.faint,
         );
     }
 }
