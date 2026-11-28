@@ -472,7 +472,7 @@ fn docker_reference_grid_matches_the_supplied_logical_dimensions() {
         assert!((card.width() - 400.0).abs() < 0.5, "{card:?}");
         assert!((card.height() - 332.0).abs() < 0.5, "{card:?}");
         let _ = text_position(&output, "1 container");
-        let _ = text_position(&output, "67.33MiB");
+        let _ = text_position(&output, "67.3 MiB");
         let _ = text_position(&output, "15.0%");
     }
 }

@@ -77,6 +77,14 @@ impl Container {
     pub fn cpu_pct(&self) -> f32 {
         self.cpu.trim_end_matches('%').parse().unwrap_or(0.0)
     }
+    /// CPU share with the same one-decimal precision as the dashboard total.
+    pub fn cpu_label(&self) -> String {
+        if self.cpu.is_empty() {
+            "—".into()
+        } else {
+            format!("{:.1}%", self.cpu_pct())
+        }
+    }
     pub fn memory_used_bytes(&self) -> f64 {
         self.memory_parts().map(|(used, _)| used).unwrap_or(0.0)
     }
@@ -446,6 +454,19 @@ impl DockerIssue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn container_cpu_uses_one_decimal() {
+        let cpu = |cpu: &str| {
+            Container {
+                cpu: cpu.into(),
+                ..Default::default()
+            }
+            .cpu_label()
+        };
+        assert_eq!(cpu("1.30%"), "1.3%");
+        assert_eq!(cpu("12.06%"), "12.1%");
+        assert_eq!(cpu(""), "—");
+    }
     #[test]
     fn docker_memory_units_support_real_percentages_and_sorting() {
         let memory = |value: &str| Container {
