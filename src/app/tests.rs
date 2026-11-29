@@ -1188,7 +1188,7 @@ fn login_port_steps_command_copy_and_invalid_connect_work() {
             }
         })
         .expect("SSH preview did not copy");
-    assert_eq!(command, "ssh root@139.180.185.2 -p 22");
+    assert_eq!(command, "ssh root@203.0.113.10 -p 22");
     assert!(!command.contains(&app.form.credentials.password));
     app.form.port = "0".into();
     let _ = login_frame(&mut app, &ctx, size, vec![]);
