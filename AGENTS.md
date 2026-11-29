@@ -6,7 +6,8 @@ Console is a native macOS SSH, terminal, Linux telemetry, and Docker client.
 It is a Rust binary rendered with egui/eframe and connects directly using russh
 on Tokio. Keep the blue/zinc appearance, both themes, accessibility, native
 file dialogs, and the existing workflows. `README.md` defines the supported
-features and shortcuts; `docs/UI.md` describes the visual language.
+features and shortcuts; `docs/DESIGN.md` describes the visual language and
+`docs/ICON.md` the application icon.
 
 Inspect `git status` before editing and preserve existing work. Do not commit to
 or push `main`, reset changes, rewrite history, or publish without authorization.
@@ -85,6 +86,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `tests/support/server.rs`: loopback SSH protocol fixture, also reused by
   `examples/ssh_fixture.rs`. It is never a production service.
 - `assets/Info.plist` and `scripts/build-macos.sh`: bundle metadata and packaging.
+- `scripts/build-icon.sh`: generates `assets/Console.icns` from `assets/icon.png`.
+- `scripts/cargo.sh`: selects a workspace-local toolchain when present.
 - `scripts/profile-memory.py`: macOS measurements of owned, isolated QA processes.
 
 Keep state with the feature that owns it. Keep fields private unless another
@@ -116,13 +119,10 @@ Comments should explain invariants and tradeoffs; keep the module map current.
 Use `src/ui.rs` for fonts, colors, buttons, fields, and panel styling. Preserve
 keyboard focus, disabled/hover states, shortcuts, minimum window size, popup
 stack behavior, and modal dismissal. Verify both light and dark themes.
-The visual references are `docs/references/docker-ui.html` and
-`docs/references/logs-ui.html`, `docs/references/login-ui.html`, and
-`docs/references/terminal-ui.html`; treat their demo
-JavaScript as preview behavior, not application logic. Use logical pixels and
+`docs/DESIGN.md` is the visual specification. Use logical pixels and
 the existing responsive breakpoints. Preserve the measured 1280×800 layout,
 left-aligned text, bounded long values, and functional native controls. The terminal
-reference is a 1440×900 design canvas scaled by 8/9 to 1280×800 native points;
+layout uses a 1440×900 design canvas scaled by 8/9 to 1280×800 native points;
 keep its scale local to workspace controls and PTY cell measurements, not egui's
 Retina zoom. Compact workspaces retain telemetry access through the chart control.
 Short login windows tighten margins and hide the read-only SSH command preview so
@@ -157,8 +157,8 @@ Keep the fixed system-font byte cache shared: owned font buffers are copied by
 egui's parsers. The 4096px atlas budget controls texture capacity, not Retina
 scale; respect smaller renderer limits. Borrow framebuffer pixels for blur and
 reuse text galleys. Keep scroll measurements when culling off-screen log widgets.
-Use `docs/PERFORMANCE.md` and physical-footprint measurements when changing these
-policies; RSS and executable size are different metrics.
+When changing these policies, measure macOS physical footprint with
+`scripts/profile-memory.py` against a `qa` release build; RSS and executable size are different metrics.
 Do not trade away Unicode, terminal semantics, accessibility, crypto algorithms,
 credential protection, or UI features for smaller binaries. Measure size changes
 using the same architecture, toolchain, release features, and signing state.
@@ -202,7 +202,7 @@ and meaningful regressions. Avoid tests that merely restate trivial code.
 UI tests cover scenes, both themes, supported sizes, text input, keyboard
 activation, split identity, dropdowns, and modal focus. Keep fixtures isolated
 from saved profiles and credential files. Use the optional `qa` feature for screenshots
-as described in `README.md`; never package it in the release app.
+as described in `docs/DESIGN.md`; never package it in the release app.
 
 The release script builds with `--locked`, bundles icons, and verifies ad-hoc
 signing. Deliver `dist/Console.app` and `dist/Console-macOS.zip`. Verify the

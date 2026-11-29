@@ -1,17 +1,13 @@
-# Native UI refinement
+# Design
 
 The interface keeps the zinc surfaces, blue accent and terminal aesthetic.
 Inter and system typography handle navigation and forms; terminals, host addresses,
 keys, IDs and log output retain monospace text.
-The Docker workspace uses the supplied [HTML reference](references/docker-ui.html)
-with embedded, licensed Inter and JetBrains Mono fonts. Its demo scripts and
-simulation toggle are reference content; the native controls operate on real
-Docker state. The titlebar retains macOS window buttons, dragging and zooming.
+The Docker workspace uses embedded, licensed Inter and JetBrains Mono fonts. The native controls operate on real Docker state. The titlebar retains macOS window buttons, dragging and zooming.
 Terminal and Docker share the same titlebar, navigation and footer, including host
 copying, live counts, Appearance and Disconnect. Switching views preserves terminal
-channels. The terminal uses
-the denser [terminal reference](references/terminal-ui.html): the 1440×900 CSS
-canvas is measured at 8/9 scale in a 1280×800 native window. It has a 32px native
+channels. The terminal is laid
+out on a 1440×900 design canvas is measured at 8/9 scale in a 1280×800 native window. It has a 32px native
 titlebar reservation, 39.11px navigation, 24.89px footer, and 10.67px grid margins
 and gutter. The 8:4 workbench gives the terminal 835.56px and telemetry 412.44px.
 The shared footer shows host, uptime/load, container count, RX/TX, connection
@@ -95,7 +91,7 @@ of tmux, btop and lazygit:
   Search, counted state filters, CPU/memory/name/image sorting and reset work
   in both modes; `/` focuses search outside text fields. Memory percentages and
   sorting normalize Docker's binary and decimal units.
-- The [console modal reference](references/logs-ui.html) defines the 1140px
+- The console modal has a 1140px
   maximum width, 88vh height (capped at 790px), 6px radius and fixed footer.
   Identity, tabs, image-copy target, state and close share one header. Escape
   closes an open menu before the modal; Logs/Inspect and shell actions remain real.
@@ -117,7 +113,7 @@ of tmux, btop and lazygit:
   long unbroken/Unicode messages remain bounded by the viewport.
 - Collapsed rows show the full original message and keep aligned gutters.
   Expanded events have a blue left guide and a bordered JSON panel inset 28px
-  before the message column, matching the reference. Its 34px header includes
+  before the message column. Its 34px header includes
   field count and Copy JSON; code uses 12px text with 18px line height. Long JSON
   is selectable and scrolls inside a bounded code pane; the full 14-line resource
   example fits without a vertical scrollbar. Expansion follows the original
@@ -126,59 +122,34 @@ of tmux, btop and lazygit:
   inspect, CPU, memory, network, disclosure, playback and action glyphs. No
   raster dependency or font-symbol substitution is required for these icons.
 
-Verified with 67 passing tests, including pointer actions for list switching,
-container-specific menus, sort/search/reset, Live/Follow and JSON expansion;
-newest-first ordering, wrap geometry, Follow pause/resume, JSON alignment;
-long-value wrapping; inspect scrolling; keyboard/disabled controls; menu/modal
-dismissal; dropdown keyboard opening/selection/dismissal and selection inside a
-modal; and bounds at 1280×820, 1280×660 and 760×580 in both themes.
-Reference card and 1140×704 modal geometry are checked at 1280×800 in both themes; reference action
-targets, search keyboard focus, memory sorting and counted filters have
-interaction coverage.
-Terminal tests check measured grid geometry, compact telemetry access, inline
-rename input, focused split routing for Quick Exec/Clear/report, radar switching,
-closed-shell actions, IPv6 sockets, missing tools/permissions and network resets.
-The SSH fixture checks real cipher/fingerprint events and Linux detail snapshots.
-Loading tests cover first response, real empty results, stale data after errors,
-content retained during refresh, inspect dismissal, and shell output/close. Loading
-scenes render at all supported sizes and in light and dark themes.
-Login tests check reference geometry at 1278×689, saved-host selection and secret
-reset, authentication switching, small-window scrolling, password visibility,
-port controls, command copying and invalid-connection rejection.
-Native screenshots were inspected in dark and light themes. Screenshots use
-isolated fixture data, never saved profiles or cached credentials. The SSH
-protocol fixture covers existing remote operations; a real Linux/Docker host
-still needs an acceptance pass for its particular environment.
+Screenshots and previews come from isolated `qa` fixture scenes (see Previews below),
+never saved profiles or cached credentials.
 
-[Connection screen](screenshots/login.png) ·
-[Workspace](screenshots/workspace-reference.png) ·
-[Light workspace](screenshots/workspace-reference-light.png) ·
-[Compact workspace](screenshots/workspace-reference-small.png) ·
-[Split workspace](screenshots/split.png) ·
-[Processes](screenshots/workspace-reference-processes.png) ·
-[Security](screenshots/workspace-reference-security.png) ·
-[Containers](screenshots/docker.png) ·
-[Reference grid](screenshots/docker-reference.png) ·
-[Reference list](screenshots/table-reference.png) ·
-[List view](screenshots/table.png) ·
-[Inspect](screenshots/inspect.png) ·
-[Logs modal](screenshots/logs.png) ·
-[Reference logs](screenshots/logs-reference.png) ·
-[Expanded JSON](screenshots/logs-expanded.png) ·
-[Reference login](screenshots/login-reference.png) ·
-[Login Appearance menu](screenshots/login-appearance.png) ·
-[Tail dropdown](screenshots/logs-tail-menu.png) ·
-[Small time dropdown](screenshots/logs-time-small-light.png) ·
-[Log options](screenshots/logs-menu.png) ·
-[Small list](screenshots/table-small-light.png) ·
-[Small inspect](screenshots/inspect-small-light.png) ·
-[Small logs](screenshots/logs-small-light.png)
+## Previews
 
-The pre-polish Rust source is archived locally in
-`backups/ssh-console-before-ui-polish-2026-10-26.tar.gz`.
+Build with the `qa` feature to render deterministic fixture scenes (never part of
+a release build):
 
-Loading previews: [Telemetry](screenshots/telemetry-loading.png) ·
-[Docker](screenshots/docker-loading.png) ·
-[Logs](screenshots/logs-loading.png) ·
-[Inspect](screenshots/inspect-loading.png) ·
-[Compact light telemetry](screenshots/telemetry-loading-small-light.png).
+```sh
+./scripts/cargo.sh build --features qa
+SSH_CONSOLE_QA_SCENE=workspace-reference SSH_CONSOLE_QA_OUTPUT=/tmp/workspace.png \
+  ./target/debug/ssh-console
+```
+
+- Screens: `login`, `key`, `workspace`, `split`, `docker`, `table`, `logs`,
+  `logs-expanded`, `inspect`, `profiles`, `error`, `connecting`.
+- Reference layouts: `login-reference` (with `SSH_CONSOLE_QA_SIZE=login-reference`),
+  `workspace-reference`, `workspace-reference-processes`,
+  `workspace-reference-security`, `docker-reference`, `table-reference`,
+  `logs-reference`.
+- Menus: `profiles-menu`, `logs-menu`, `logs-tail-menu`, `logs-time-menu`,
+  `login-appearance-menu`.
+- Loading: `telemetry-loading`, `processes-loading`, `security-loading`,
+  `docker-loading`, `table-loading`, `docker-refreshing`, `action-loading`,
+  `inspect-loading`, `logs-loading`, `logs-refreshing`, `shell-loading`.
+- Errors: `telemetry-error`, `docker-error-missing`, `docker-error-permission`,
+  `docker-error-daemon`, `docker-error-other`.
+
+Append `-light` to a scene for the light theme and set `SSH_CONSOLE_QA_SIZE=small`
+for the minimum window size. Screenshot builds use borderless windows so a
+1280×800 logical canvas can be captured exactly.
