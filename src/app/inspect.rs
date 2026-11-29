@@ -110,18 +110,21 @@ pub(super) fn show(ui: &mut egui::Ui, value: &Value, filter: &mut String) {
             }
         }
     });
-    design::card(ui).inner_margin(14.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.collapsing("Raw inspect JSON", |ui| {
-            let json = serde_json::to_string_pretty(value).unwrap_or_default();
-            design::copy_button(ui, "Copy JSON", &json);
-            ui.add(
-                egui::Label::new(RichText::new(json).monospace().size(11.0))
-                    .wrap()
-                    .selectable(true),
-            );
+    design::card(ui)
+        .corner_radius(0.0)
+        .inner_margin(14.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.collapsing("Raw inspect JSON", |ui| {
+                let json = serde_json::to_string_pretty(value).unwrap_or_default();
+                design::copy_button(ui, "Copy JSON", &json);
+                ui.add(
+                    egui::Label::new(RichText::new(json).monospace().size(11.0))
+                        .wrap()
+                        .selectable(true),
+                );
+            });
         });
-    });
 }
 
 fn section(ui: &mut egui::Ui, icon: Icon, title: &str, body: impl FnOnce(&mut egui::Ui)) {

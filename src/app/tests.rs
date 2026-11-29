@@ -433,7 +433,7 @@ fn inspect_scroll_reaches_networks_without_moving_the_footer() {
     for _ in 0..3 {
         output = docker_frame(&mut app, &ctx, size, vec![]);
     }
-    let footer = text_position(&output, "Done");
+    let footer = text_position(&output, "open shell");
     let _ = docker_frame(
         &mut app,
         &ctx,
@@ -451,7 +451,7 @@ fn inspect_scroll_reaches_networks_without_moving_the_footer() {
         output = docker_frame(&mut app, &ctx, size, vec![]);
     }
     let _ = text_position(&output, "172.17.0.2");
-    assert!((text_position(&output, "Done").y - footer.y).abs() < 1.0);
+    assert!((text_position(&output, "open shell").y - footer.y).abs() < 1.0);
 }
 
 #[test]
@@ -852,7 +852,7 @@ fn reference_modal_copies_complete_json_and_opens_the_selected_shell() {
     assert_eq!(json["rssBytes"], 69910528);
     assert_eq!(json["streams"]["cachedBytes"], 31322603);
     assert_eq!(json.as_object().unwrap().len(), 4);
-    click_at(&mut app, &ctx, size, text_position(&output, "Open shell"));
+    click_at(&mut app, &ctx, size, text_position(&output, "open shell"));
     assert!(app.selected_container.is_none());
     assert_eq!(
         app.terminals.last().unwrap().container.as_deref(),
@@ -1346,7 +1346,7 @@ fn container_loading_retains_real_content_on_refresh_and_inspect_remains_dismiss
     assert!(app.inspect.get(&containers[0].id).unwrap().is_ok());
     output = docker_frame(&mut app, &ctx, size, vec![]);
     text_position(&output, "Refreshing");
-    click_at(&mut app, &ctx, size, text_position(&output, "Done"));
+    click_at(&mut app, &ctx, size, text_position(&output, "close"));
     assert!(app.selected_container.is_none());
 }
 

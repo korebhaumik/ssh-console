@@ -96,6 +96,20 @@ pub fn tab(
     selected: bool,
     size: f32,
 ) -> Response {
+    let muted = d::colors(ui).muted;
+    tab_colored(ui, rect, id, text, selected, size, muted)
+}
+
+/// [`tab`] with an explicit colour for its unselected text, such as a log level.
+pub fn tab_colored(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: impl std::hash::Hash,
+    text: &str,
+    selected: bool,
+    size: f32,
+    idle: Color32,
+) -> Response {
     let c = d::colors(ui);
     let response = ui.interact(rect, ui.id().with(id), Sense::click());
     response.widget_info(|| {
@@ -107,7 +121,7 @@ pub fn tab(
     } else if response.hovered() || response.has_focus() {
         (c.elevated, c.text, mono(size))
     } else {
-        (Color32::TRANSPARENT, c.muted, mono(size))
+        (Color32::TRANSPARENT, idle, mono(size))
     };
     ui.painter().rect_filled(rect, 0.0, fill);
     if response.has_focus() && !selected {
