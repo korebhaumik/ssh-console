@@ -40,9 +40,9 @@ impl Console {
         if scene.starts_with("login-reference") || scene == "login-appearance" {
             let now = chrono::Utc::now().timestamp_millis();
             self.profiles = [
-                ("vultr-vm", "139.180.185.2", 22, "root", "password", 0),
+                ("web-01", "203.0.113.10", 22, "root", "password", 0),
                 ("prod-worker-01", "10.24.0.142", 2222, "ubuntu", "key", 2),
-                ("edge-gateway", "172.105.48.91", 22, "admin", "key", 5),
+                ("edge-gateway", "198.51.100.24", 22, "admin", "key", 5),
             ]
             .into_iter()
             .map(|(name, host, port, username, auth_mode, days)| Profile {
@@ -137,7 +137,7 @@ impl Console {
                 (1.1e6 + wave * 3.0e5, 4.6e5 + wave * 1.4e5)
             })
             .collect();
-        self.host_details = Some((parse_host_details("===HOST:system===\nLinux 6.8\nUbuntu 24.04.1 LTS\n===HOST:memory===\nCached: 131072 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n===HOST:disk===\n/dev/vda1 ext4 24012390 15392000 8620390 64% /\n/dev/vda1 100 18 82 18% /\n===HOST:network===\neth0 00000000 1\n===HOST:counters===\neth0: 48200000000 0 0 0 0 0 0 0 112900000000 0\n===HOST:sockets===\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 *:443 *:* users:((\"ghosttube\",pid=2,fd=4))\ntcp LISTEN 0 128 127.0.0.1:8080 *:* users:((\"docker-proxy\",pid=3,fd=5))\nudp UNCONN 0 0 127.0.0.53:53 *:* users:((\"systemd-resolve\",pid=4,fd=6))\n===HOST:processes===\n812 root 1.8 72600 dockerd\n993 root 0.7 68946 ghosttube\n1 root 0.3 12400 systemd\n19402 root 0.1 6200 sshd\n===HOST:firewall===\nStatus: active\n===HOST:fail2ban===\nNumber of jail: 1\nJail list: sshd\n").unwrap(), std::time::Instant::now()));
+        self.host_details = Some((parse_host_details("===HOST:system===\nLinux 6.8\nUbuntu 24.04.1 LTS\n===HOST:memory===\nCached: 131072 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n===HOST:disk===\n/dev/vda1 ext4 24012390 15392000 8620390 64% /\n/dev/vda1 100 18 82 18% /\n===HOST:network===\neth0 00000000 1\n===HOST:counters===\neth0: 48200000000 0 0 0 0 0 0 0 112900000000 0\n===HOST:sockets===\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 *:443 *:* users:((\"webapp\",pid=2,fd=4))\ntcp LISTEN 0 128 127.0.0.1:8080 *:* users:((\"docker-proxy\",pid=3,fd=5))\nudp UNCONN 0 0 127.0.0.53:53 *:* users:((\"systemd-resolve\",pid=4,fd=6))\n===HOST:processes===\n812 root 1.8 72600 dockerd\n993 root 0.7 68946 webapp\n1 root 0.3 12400 systemd\n19402 root 0.1 6200 sshd\n===HOST:firewall===\nStatus: active\n===HOST:fail2ban===\nNumber of jail: 1\nJail list: sshd\n").unwrap(), std::time::Instant::now()));
         let network = self
             .host_details
             .as_mut()
@@ -153,14 +153,14 @@ impl Console {
             fingerprint: "SHA256:qa-preview-fingerprint-only".into(),
         };
         if scene.starts_with("workspace-reference") {
-            self.connection = "root@139.180.185.2".into();
-            self.form.label = "vultr".into();
+            self.connection = "root@203.0.113.10".into();
+            self.form.label = "web-01".into();
             self.metrics = Some(Metrics {
                 cpu: 2.8,
                 cpus: 1,
                 uptime: (42 * 24 + 7) * 3600,
                 load: [2.58, 2.10, 1.08],
-                hostname: "vultr-tokyo-1".into(),
+                hostname: "web-tokyo-1".into(),
                 mem: Some(Usage {
                     total: 955.7 * 1048576.0,
                     used: 657.0 * 1048576.0,
@@ -178,7 +178,7 @@ impl Console {
             self.terminals.clear();
             self.terminal_sequence = 0;
             self.new_terminal(None);
-            self.terminals[0].feed(b"\x1b[38;2;52;211;153mroot@vultr\x1b[0m : \x1b[38;2;96;165;250m~\x1b[0m # uptime && uname -sr\r\n 22:08:09 up 42 days, 7:14, 1 user, load average: 2.58, 2.10, 1.08\r\n Linux 6.8.0-45-generic\r\n\r\n\x1b[38;2;52;211;153mroot@vultr\x1b[0m:~# ",None);
+            self.terminals[0].feed(b"\x1b[38;2;52;211;153mroot@web-01\x1b[0m : \x1b[38;2;96;165;250m~\x1b[0m # uptime && uname -sr\r\n 22:08:09 up 42 days, 7:14, 1 user, load average: 2.58, 2.10, 1.08\r\n Linux 6.8.0-45-generic\r\n\r\n\x1b[38;2;52;211;153mroot@web-01\x1b[0m:~# ",None);
             self.radar_tab = if scene.ends_with("processes") {
                 workspace::RadarTab::Processes
             } else if scene.ends_with("security") {
@@ -224,13 +224,13 @@ impl Console {
             "docker-reference" | "table-reference" | "logs-reference"
         );
         let containers = if reference {
-            self.connection = "root@139.180.185.2".into();
+            self.connection = "root@203.0.113.10".into();
             self.metrics.as_mut().unwrap().uptime = (41 * 24 + 23) * 3600;
             self.metrics.as_mut().unwrap().load = [0.0; 3];
             vec![Container {
                 id: "7038eb8cfaa3".into(),
-                name: "ghosttube".into(),
-                image: "korebhaumik/ghosttube:2026-10-11-19-31-27c8bb57".into(),
+                name: "webapp".into(),
+                image: "example/webapp:2026-10-11-27c8bb57".into(),
                 status: "Up 12 days (healthy)".into(),
                 state: "running".into(),
                 ports: String::new(),
@@ -249,7 +249,7 @@ impl Console {
         if scene == "logs-reference" {
             self.docker_view = true;
             self.select_container(containers[0].clone(), false);
-            self.inspect.insert(containers[0].id.clone(),Ok(serde_json::json!({"Id":containers[0].id,"Config":{"Image":containers[0].image,"Cmd":["/app/ghosttube"]}})));
+            self.inspect.insert(containers[0].id.clone(),Ok(serde_json::json!({"Id":containers[0].id,"Config":{"Image":containers[0].image,"Cmd":["/app/webapp"]}})));
             self.logs.as_mut().unwrap().qa_reference();
             return;
         }
