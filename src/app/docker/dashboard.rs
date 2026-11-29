@@ -1,6 +1,7 @@
 //! Docker overview measured in logical pixels from the supplied HTML reference.
 use super::*;
 use design::docker::{self as d, at};
+use design::tui;
 
 impl Console {
     pub(in crate::app) fn docker_ui(&mut self, ui: &mut egui::Ui) {
@@ -15,75 +16,8 @@ impl Console {
                 .id_salt("docker_page")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.add_space(20.0);
-                    let top = ui.cursor().top();
-                    let origin = egui::pos2(left, top);
-                    let header = at(origin, 0.0, 0.0, width, 45.5);
-                    ui.allocate_rect(header, egui::Sense::hover());
-                    d::panel(
-                        ui,
-                        at(origin, 0.0, 1.0, 44.0, 44.0),
-                        if ui.visuals().dark_mode {
-                            Color32::from_rgb(15, 21, 35)
-                        } else {
-                            c.elevated
-                        },
-                        c.card_border,
-                        12.0,
-                    );
-                    d::glyph(
-                        ui,
-                        at(origin, 0.0, 1.0, 44.0, 44.0),
-                        Icon::Container,
-                        20.0,
-                        c.blue,
-                    );
-                    d::label(
-                        ui,
-                        at(origin, 58.0, 0.0, width - 180.0, 27.5),
-                        "Containers",
-                        20.0,
-                        d::SEMIBOLD,
-                        c.white,
-                    );
-                    d::label(
-                        ui,
-                        at(origin, 58.0, 29.5, width - 180.0, 16.0),
-                        "Monitor resources, explore logs and inspect configuration.",
-                        12.0,
-                        d::SANS,
-                        c.muted,
-                    );
-                    let refreshing = self.docker_refreshing || self.containers.is_none();
-                    if ui
-                        .add_enabled_ui(!refreshing, |ui| {
-                            d::button(
-                                ui,
-                                at(origin, width - 96.0, 8.0, 96.0, 30.0),
-                                "docker-refresh",
-                                if refreshing {
-                                    None
-                                } else {
-                                    Some(Icon::Refresh)
-                                },
-                                if refreshing { "" } else { "Refresh" },
-                                d::Button::Default,
-                            )
-                        })
-                        .inner
-                        .clicked()
-                    {
-                        self.refresh_docker();
-                    }
-                    if refreshing {
-                        design::loading::status(
-                            ui,
-                            at(origin, width - 86.0, 8.0, 80.0, 30.0),
-                            "Refreshing",
-                            d::font(10.0, d::MONO),
-                            c.blue,
-                        );
-                    }
+                    ui.add_space(18.0);
+                    self.docker_header(ui, left, width);
                     if let Some((message, error)) = self.notice.clone() {
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
@@ -117,103 +51,8 @@ impl Console {
                         _ => DockerSummary::new(&list, &self.query, &self.filter, &self.sort),
                     };
                     let running = summary.running;
-                    let stats = [
-                        ("TOTAL", list.len().to_string(), c.blue, Some(Icon::Layers)),
-                        ("RUNNING", running.to_string(), c.green, None),
-                        ("EXITED", (list.len() - running).to_string(), c.muted, None),
-                        (
-                            "CPU TOTAL",
-                            format!("{:.1}%", summary.cpu),
-                            c.blue,
-                            Some(Icon::Cpu),
-                        ),
-                        (
-                            "IMAGES",
-                            summary.images.to_string(),
-                            c.blue,
-                            Some(Icon::Image),
-                        ),
-                        (
-                            "PORTS",
-                            summary.ports.to_string(),
-                            c.blue,
-                            Some(Icon::Network),
-                        ),
-                    ];
-                    ui.add_space(20.0);
-                    let columns = if viewport_width >= 1024.0 { 6 } else { 3 };
-                    let tile_height = if columns == 6 { 86.5 } else { 62.0 };
-                    let tile_width = (width - (columns - 1) as f32 * 12.0) / columns as f32;
-                    let origin = egui::pos2(left, ui.cursor().top());
-                    ui.allocate_rect(
-                        at(
-                            origin,
-                            0.0,
-                            0.0,
-                            width,
-                            if columns == 6 {
-                                tile_height
-                            } else {
-                                tile_height * 2.0 + 12.0
-                            },
-                        ),
-                        egui::Sense::hover(),
-                    );
-                    for (index, (label, value, color, icon)) in stats.iter().enumerate() {
-                        let r = at(
-                            origin,
-                            (index % columns) as f32 * (tile_width + 12.0),
-                            (index / columns) as f32 * (tile_height + 12.0),
-                            tile_width,
-                            tile_height,
-                        );
-                        let response =
-                            ui.interact(r, ui.id().with(("kpi", index)), egui::Sense::hover());
-                        d::panel(
-                            ui,
-                            r,
-                            if response.hovered() { c.surface } else { c.kpi },
-                            if response.hovered() {
-                                c.card_border
-                            } else {
-                                c.border
-                            },
-                            12.0,
-                        );
-                        let top = if columns == 6 { 14.0 } else { 8.0 };
-                        d::label(
-                            ui,
-                            at(r.min, 16.0, top, tile_width - 46.0, 16.5),
-                            *label,
-                            11.0,
-                            d::MEDIUM,
-                            c.muted,
-                        );
-                        let icon_rect = at(r.min, tile_width - 30.0, top, 14.0, 16.5);
-                        if let Some(icon) = icon {
-                            d::glyph(ui, icon_rect, *icon, 14.0, c.dim);
-                        } else {
-                            ui.painter().circle_filled(
-                                icon_rect.center(),
-                                3.0,
-                                if index == 1 { c.green } else { c.dim },
-                            );
-                        }
-                        d::label(
-                            ui,
-                            at(
-                                r.min,
-                                16.0,
-                                if columns == 6 { 38.5 } else { 27.0 },
-                                tile_width - 32.0,
-                                32.0,
-                            ),
-                            value,
-                            24.0,
-                            d::MONO,
-                            *color,
-                        );
-                    }
+                    ui.add_space(22.0);
+                    self.docker_tiles(ui, left, width, viewport_width, &list, &summary);
                     ui.add_space(16.0);
                     self.docker_toolbar(ui, left, width, list.len(), running);
                     ui.add_space(16.0);
@@ -227,25 +66,25 @@ impl Console {
                         summary.order.iter().map(|&i| &list[i]).collect();
                     self.docker_summary = Some(summary);
                     let origin = egui::pos2(left, ui.cursor().top());
-                    let count_rect = at(origin, 2.0, 0.0, width - 4.0, 16.0);
                     ui.allocate_rect(at(origin, 0.0, 0.0, width, 16.0), egui::Sense::hover());
-                    d::label(
+                    tui::text(
                         ui,
-                        count_rect,
-                        format!(
-                            "{} {}",
+                        at(origin, 2.0, 0.0, width - 4.0, 16.0),
+                        &format!(
+                            "-- {} of {} {} --",
                             filtered.len(),
-                            if filtered.len() == 1 {
+                            list.len(),
+                            if list.len() == 1 {
                                 "container"
                             } else {
                                 "containers"
                             }
                         ),
-                        12.0,
-                        d::SANS,
-                        c.muted,
+                        tui::mono(12.0),
+                        c.faint,
+                        false,
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(14.0);
                     if filtered.is_empty() {
                         ui.vertical_centered(|ui| {
                             ui.add_space(32.0);
@@ -284,8 +123,13 @@ impl Console {
                                         (width - 16.0 * (columns - 1) as f32) / columns as f32;
                                     for row in filtered.chunks(columns) {
                                         let y = ui.cursor().top();
-                                        let row_rect =
-                                            at(egui::pos2(left, y), 0.0, 0.0, width, 332.0);
+                                        let row_rect = at(
+                                            egui::pos2(left, y),
+                                            0.0,
+                                            0.0,
+                                            width,
+                                            super::cards::CARD_HEIGHT,
+                                        );
                                         // Off-screen cards keep their space but skip painting.
                                         let visible = ui.is_rect_visible(row_rect);
                                         for (column, container) in
@@ -296,7 +140,7 @@ impl Console {
                                                 column as f32 * (card_width + 16.0),
                                                 0.0,
                                                 card_width,
-                                                332.0,
+                                                super::cards::CARD_HEIGHT,
                                             );
                                             self.container_card(ui, container, rect);
                                         }
@@ -312,6 +156,192 @@ impl Console {
         });
     }
 
+    /// `root@host:~$ docker ps -a  # refreshed 2s ago` above a `containers_` title.
+    fn docker_header(&mut self, ui: &mut egui::Ui, left: f32, width: f32) {
+        let c = d::colors(ui);
+        let origin = egui::pos2(left, ui.cursor().top());
+        ui.allocate_rect(at(origin, 0.0, 0.0, width, 56.0), egui::Sense::hover());
+        let clip = at(origin, 0.0, 0.0, width - 160.0, 56.0);
+        let refreshed = self.docker_updated.map(|at| {
+            let seconds = at.elapsed().as_secs();
+            if seconds < 60 {
+                format!("  # refreshed {seconds}s ago")
+            } else {
+                format!("  # refreshed {}m ago", seconds / 60)
+            }
+        });
+        let (user_host, _) = self
+            .connection
+            .split_once(':')
+            .unwrap_or((&self.connection, ""));
+        let mut prompt: Vec<tui::Part<'_>> = vec![
+            (user_host, c.green),
+            (":", c.muted),
+            ("~", c.blue),
+            ("$ docker ps -a", c.muted),
+        ];
+        if let Some(refreshed) = &refreshed {
+            prompt.push((refreshed, c.dim));
+        }
+        tui::parts(ui, origin.x, origin.y + 8.0, &prompt, tui::mono(12.0), clip);
+        let title_width = tui::parts(
+            ui,
+            origin.x,
+            origin.y + 38.0,
+            &[("containers", c.white), ("_", c.blue)],
+            tui::bold(24.0),
+            clip,
+        );
+        if let Some(Ok(list)) = &self.containers {
+            let running = list.iter().filter(|c| c.running()).count();
+            let images = list.iter().map(|c| &c.image).collect::<HashSet<_>>().len();
+            let summary = format!(
+                "{running} running · {} exited · {images} {}",
+                list.len() - running,
+                if images == 1 { "image" } else { "images" }
+            );
+            tui::parts(
+                ui,
+                origin.x + title_width + 14.0,
+                origin.y + 42.0,
+                &[(&summary, c.faint)],
+                tui::mono(12.0),
+                clip,
+            );
+        }
+        let refreshing = self.docker_refreshing || self.containers.is_none();
+        let button_width = tui::button_width(ui, Some("⌘R"), "refresh", 12.0);
+        let button = at(origin, width - button_width, 26.0, button_width, 28.0);
+        if refreshing {
+            design::loading::status(
+                ui,
+                at(origin, width - button_width - 104.0, 26.0, 96.0, 28.0),
+                "refreshing",
+                d::font(11.0, d::MONO),
+                c.blue,
+            );
+        }
+        if ui
+            .add_enabled_ui(!refreshing, |ui| {
+                tui::button(
+                    ui,
+                    button,
+                    "docker-refresh",
+                    Some("⌘R"),
+                    "refresh",
+                    tui::Tone::Plain,
+                    12.0,
+                )
+            })
+            .inner
+            .on_hover_text("Refresh containers (⌘R)")
+            .clicked()
+        {
+            self.refresh_docker();
+        }
+    }
+
+    /// Six summary tiles: titled frames with a large value and a cell meter.
+    fn docker_tiles(
+        &mut self,
+        ui: &mut egui::Ui,
+        left: f32,
+        width: f32,
+        viewport_width: f32,
+        list: &[Container],
+        summary: &DockerSummary,
+    ) {
+        let c = d::colors(ui);
+        let (columns, tile_height, tile_width) = tile_layout(viewport_width, width);
+        let total = list.len();
+        let running = summary.running;
+        let share = |n: usize| {
+            if total == 0 {
+                0.0
+            } else {
+                n as f64 / total as f64
+            }
+        };
+        let stats: [(&str, String, Color32, Option<f64>); 6] = [
+            ("total", total.to_string(), c.blue, Some(share(total))),
+            (
+                "running",
+                running.to_string(),
+                c.green,
+                Some(share(running)),
+            ),
+            (
+                "exited",
+                (total - running).to_string(),
+                c.muted,
+                Some(share(total - running)),
+            ),
+            (
+                "cpu total",
+                format!("{:.1}%", summary.cpu),
+                c.blue,
+                Some(f64::from(summary.cpu) / 100.0),
+            ),
+            ("images", summary.images.to_string(), c.blue, None),
+            ("ports", summary.ports.to_string(), c.blue, None),
+        ];
+        let origin = egui::pos2(left, ui.cursor().top());
+        let rows = total_rows(columns);
+        ui.allocate_rect(
+            at(
+                origin,
+                0.0,
+                0.0,
+                width,
+                rows as f32 * tile_height + (rows - 1) as f32 * 12.0,
+            ),
+            egui::Sense::hover(),
+        );
+        for (index, (label, value, color, fraction)) in stats.iter().enumerate() {
+            let r = at(
+                origin,
+                (index % columns) as f32 * (tile_width + 12.0),
+                (index / columns) as f32 * (tile_height + 12.0),
+                tile_width,
+                tile_height,
+            );
+            let frame = at(r.min, 0.0, 8.0, tile_width, tile_height - 8.0);
+            tui::frame(ui, frame, c.kpi, c.card_border);
+            tui::title(
+                ui,
+                frame,
+                tui::Edge::Left,
+                8.0,
+                &[(label, c.faint)],
+                tui::mono(11.0),
+                c.canvas,
+            );
+            tui::text(
+                ui,
+                at(frame.min, 12.0, 8.0, tile_width - 24.0, 30.0),
+                value,
+                tui::bold(if columns == 6 { 24.0 } else { 20.0 }),
+                *color,
+                false,
+            );
+            if let Some(fraction) = fraction {
+                tui::meter(
+                    ui,
+                    at(
+                        frame.min,
+                        12.0,
+                        frame.height() - 16.0,
+                        tile_width - 24.0,
+                        6.0,
+                    ),
+                    *fraction,
+                    *color,
+                );
+            }
+        }
+    }
+
+    /// `filter › …  [/] │ all 3  running 3  exited 0   sort: …  │ grid  list`.
     fn docker_toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -323,10 +353,10 @@ impl Console {
         let c = d::colors(ui);
         let compact = width < 1040.0;
         let origin = egui::pos2(left, ui.cursor().top());
-        let height = if compact { 90.0 } else { 54.0 };
+        let height = if compact { 82.0 } else { 46.0 };
         let rect = at(origin, 0.0, 0.0, width, height);
         ui.allocate_rect(rect, egui::Sense::hover());
-        d::panel(ui, rect, c.toolbar, c.border, 12.0);
+        tui::frame(ui, rect, c.toolbar, c.border);
         let mut toolbar = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("docker-toolbar")
@@ -338,23 +368,31 @@ impl Console {
         } else {
             (width - 620.0).min(384.0)
         };
-        let search = at(origin, 11.0, 12.0, search_width, 30.0);
-        d::panel(ui, search, c.recessed, c.card_border, 8.0);
-        d::glyph(
+        let prompt = "filter ›";
+        let prompt_width = tui::text_width(ui, prompt, 12.0) + 8.0;
+        tui::text(
             ui,
-            at(search.min, 12.0, 0.0, 14.0, 30.0),
-            Icon::Search,
-            14.0,
-            c.faint,
+            at(origin, 12.0, 9.0, prompt_width, 28.0),
+            prompt,
+            tui::mono(12.0),
+            c.green,
+            false,
+        );
+        let search = at(
+            origin,
+            12.0 + prompt_width,
+            9.0,
+            search_width - prompt_width,
+            28.0,
         );
         let edit = ui.put(
-            search.shrink2(Vec2::new(32.0, 2.0)),
+            search.with_max_x(search.right() - 30.0),
             egui::TextEdit::singleline(&mut self.query)
-                .font(d::font(12.0, d::SANS))
-                .text_color(c.text)
-                .hint_text(RichText::new("Search name, image, ID or port…").color(c.faint))
+                .font(d::font(12.0, d::MONO))
+                .text_color(c.white)
+                .hint_text(RichText::new("name, image, id or port").color(c.faint))
                 .frame(false)
-                .margin(egui::Margin::symmetric(0, 4)),
+                .margin(egui::Margin::symmetric(0, 6)),
         );
         if self.selected_container.is_none()
             && !ui.ctx().wants_keyboard_input()
@@ -363,125 +401,93 @@ impl Console {
             edit.request_focus();
         }
         if self.query.is_empty() {
-            let key = at(search.min, search.width() - 27.0, 5.0, 19.0, 20.0);
-            d::panel(ui, key, c.elevated, c.card_border, 3.0);
-            d::label(
+            tui::text(
                 ui,
-                key.shrink2(Vec2::new(6.0, 0.0)),
-                "/",
-                10.0,
-                d::MONO,
-                c.muted,
+                at(search.min, search.width() - 26.0, 0.0, 26.0, 28.0),
+                "[/]",
+                tui::mono(12.0),
+                c.dim,
+                true,
             );
-        } else if d::button(
+        } else if tui::tab(
             ui,
-            at(search.min, search.width() - 27.0, 3.0, 24.0, 24.0),
+            at(search.min, search.width() - 24.0, 4.0, 22.0, 20.0),
             "clear-docker-query",
-            Some(Icon::Close),
-            "",
-            d::Button::Ghost,
+            "×",
+            false,
+            12.0,
         )
         .on_hover_text("Clear search")
         .clicked()
         {
             self.query.clear();
         }
-        let filters = at(origin, search_width + 21.0, 11.0, 204.0, 32.0);
-        d::panel(ui, filters, c.recessed, c.border, 8.0);
-        let mut x = filters.left() + 3.0;
-        for (value, label, count, w) in [
-            ("all", "All", total, 47.0),
-            ("running", "Running", running, 81.0),
-            ("exited", "Exited", total - running, 70.0),
+        let mut x = search.right() + 10.0;
+        tui::text(
+            ui,
+            at(origin, x, 9.0, 10.0, 28.0),
+            "│",
+            tui::mono(12.0),
+            c.dim,
+            false,
+        );
+        x += 16.0;
+        for (value, label, count) in [
+            ("all", "all", total),
+            ("running", "running", running),
+            ("exited", "exited", total - running),
         ] {
+            let text = format!("{label} {count}");
+            let w = tui::text_width(ui, &text, 12.0) + 16.0;
             let selected = self.filter == value;
-            let r =
-                egui::Rect::from_min_size(egui::pos2(x, filters.top() + 3.0), Vec2::new(w, 26.0));
-            let response = d::button(
+            if tui::tab(
                 ui,
-                r,
+                at(origin, x, 12.0, w, 22.0),
                 ("filter", value),
-                None,
-                "",
-                if selected {
-                    d::Button::Selected
-                } else {
-                    d::Button::Ghost
-                },
+                &text,
+                selected,
+                12.0,
             )
-            .on_hover_text(format!("{label}: {count} containers"));
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::SelectableLabel,
-                    ui.is_enabled(),
-                    selected,
-                    format!("{label} {count}"),
-                )
-            });
-            if response.clicked() {
+            .on_hover_text(format!("{label}: {count} containers"))
+            .clicked()
+            {
                 self.filter = value.into();
             }
-            d::label(
-                ui,
-                r.shrink2(Vec2::new(10.0, 0.0)),
-                label,
-                12.0,
-                d::MEDIUM,
-                if selected { c.selected_text } else { c.muted },
-            );
-            d::label(
-                ui,
-                at(r.min, w - 17.0, 0.0, 14.0, 26.0),
-                count.to_string(),
-                10.0,
-                d::MONO,
-                if selected { c.selected_text } else { c.faint },
-            );
-            x += w;
+            x += w + 4.0;
         }
-        let controls_y = if compact { 50.0 } else { 12.0 };
-        let controls_x = width - 278.0;
+        let controls_y = if compact { 46.0 } else { 8.0 };
+        let controls_x = width - 300.0;
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt("docker-sort-slot")
-                .max_rect(at(origin, controls_x, controls_y, 124.0, 30.0)),
+                .max_rect(at(origin, controls_x + 4.0, controls_y, 124.0, 30.0)),
             |ui| {
                 d::sort_dropdown(ui, &mut self.sort);
             },
         );
-        let views = at(origin, width - 144.0, controls_y - 1.0, 133.0, 32.0);
-        d::panel(ui, views, c.recessed, c.border, 8.0);
-        if d::button(
+        tui::text(
             ui,
-            at(views.min, 3.0, 3.0, 65.0, 26.0),
-            "grid-view",
-            Some(Icon::Grid),
-            "Grid",
-            if !self.table {
-                d::Button::Selected
-            } else {
-                d::Button::Ghost
-            },
-        )
-        .clicked()
-        {
-            self.table = false;
-        }
-        if d::button(
-            ui,
-            at(views.min, 69.0, 3.0, 61.0, 26.0),
-            "list-view",
-            Some(Icon::List),
-            "List",
-            if self.table {
-                d::Button::Selected
-            } else {
-                d::Button::Ghost
-            },
-        )
-        .clicked()
-        {
-            self.table = true;
+            at(origin, width - 156.0, controls_y, 10.0, 30.0),
+            "│",
+            tui::mono(12.0),
+            c.dim,
+            false,
+        );
+        for (index, (label, table)) in [("grid", false), ("list", true)].into_iter().enumerate() {
+            let x = width - 138.0 + index as f32 * 64.0;
+            if tui::tab(
+                ui,
+                at(origin, x, controls_y + 4.0, 60.0, 22.0),
+                ("view", label),
+                label,
+                self.table == table,
+                12.0,
+            )
+            .on_hover_text(if table { "List view" } else { "Grid view" })
+            .clicked()
+            {
+                self.table = table;
+            }
         }
     }
 }
@@ -542,6 +548,22 @@ impl DockerSummary {
             && self.filter == filter
             && self.sort == sort
     }
+}
+
+/// Summary tile columns, height and width for the viewport.
+pub(super) fn tile_layout(viewport_width: f32, width: f32) -> (usize, f32, f32) {
+    let columns = if viewport_width >= 1024.0 { 6 } else { 3 };
+    let height = if columns == 6 { 76.0 } else { 66.0 };
+    (
+        columns,
+        height,
+        (width - (columns - 1) as f32 * 12.0) / columns as f32,
+    )
+}
+
+/// Rows of summary tiles for `columns` (six tiles in all).
+pub(super) fn total_rows(columns: usize) -> usize {
+    6usize.div_ceil(columns)
 }
 
 #[cfg(test)]

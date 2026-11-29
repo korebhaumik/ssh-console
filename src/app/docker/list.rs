@@ -1,6 +1,7 @@
 //! Reference list cards, with responsive metadata and real container actions.
 use super::*;
 use design::docker::{self as d, at};
+use design::tui;
 /// Logs (69) + Inspect (83) + Shell (80) with 6px gaps, matching grid cards.
 const ACTIONS_WIDTH: f32 = 244.0;
 impl Console {
@@ -28,16 +29,15 @@ impl Console {
                 if !ui.is_rect_visible(rect) {
                     return;
                 }
-                d::panel(
+                tui::frame(
                     ui,
                     rect,
                     colors.surface,
                     if response.hovered() {
-                        colors.card_border.lerp_to_gamma(colors.blue, 0.12)
+                        colors.selected_border
                     } else {
                         colors.card_border
                     },
-                    12.0,
                 );
                 response.context_menu(|ui| self.container_menu_contents(ui, c));
                 // Columns: CPU, memory, status, ports (wide rows only; otherwise in
@@ -92,7 +92,11 @@ impl Console {
                 );
                 let name_width = ui
                     .painter()
-                    .layout_no_wrap(c.name.clone(), d::font(14.0, d::SEMIBOLD), colors.white)
+                    .layout_no_wrap(
+                        c.name.clone(),
+                        d::font(14.0, design::console::SEMIBOLD),
+                        colors.white,
+                    )
                     .size()
                     .x
                     .min((identity_width - 180.0).max(80.0));
@@ -101,7 +105,7 @@ impl Console {
                     at(identity.min, 0.0, 0.0, name_width, 20.0),
                     &c.name,
                     14.0,
-                    d::SEMIBOLD,
+                    design::console::SEMIBOLD,
                     colors.white,
                 )
                 .on_hover_text(&c.name);
@@ -154,7 +158,7 @@ impl Console {
                     at(resources.min, 0.0, 0.0, cpu_width, 15.0),
                     "CPU",
                     10.0,
-                    d::SANS,
+                    d::MONO,
                     colors.faint,
                 );
                 d::label(
@@ -175,7 +179,7 @@ impl Console {
                     at(resources.min, memory_x, 0.0, 144.0, 15.0),
                     "MEMORY",
                     10.0,
-                    d::SANS,
+                    d::MONO,
                     colors.faint,
                 );
                 let (used, limit) = super::cards::memory_labels(c);
@@ -194,7 +198,7 @@ impl Console {
                     at(resources.min, status_x, 0.0, status_width, 15.0),
                     "STATUS",
                     10.0,
-                    d::SANS,
+                    d::MONO,
                     colors.faint,
                 );
                 d::label(
@@ -204,7 +208,7 @@ impl Console {
                         .split_once(" (")
                         .map_or(c.status.as_str(), |(status, _)| status),
                     12.0,
-                    d::SANS,
+                    d::MONO,
                     colors.text,
                 )
                 .on_hover_text(format!(
@@ -224,7 +228,7 @@ impl Console {
                         at(resources.min, actions_x, 0.0, ports_width, 15.0),
                         "PORTS",
                         10.0,
-                        d::SANS,
+                        d::MONO,
                         colors.faint,
                     );
                     d::label(
@@ -253,13 +257,14 @@ impl Console {
                     ACTIONS_WIDTH,
                     26.0,
                 );
-                let logs = d::button(
+                let logs = tui::button(
                     ui,
                     at(actions.min, 0.0, 0.0, 69.0, 26.0),
                     "logs",
-                    Some(Icon::Logs),
-                    "Logs",
-                    d::Button::Raised,
+                    None,
+                    "logs",
+                    tui::Tone::Plain,
+                    12.0,
                 );
                 #[cfg(test)]
                 ui.data_mut(|data| {
@@ -269,60 +274,44 @@ impl Console {
                 if logs.clicked() {
                     self.select_container((*c).clone(), false);
                 }
-                if d::button(
+                if tui::button(
                     ui,
                     at(actions.min, 75.0, 0.0, 83.0, 26.0),
                     "inspect",
-                    Some(Icon::Inspect),
-                    "Inspect",
-                    d::Button::Raised,
+                    None,
+                    "inspect",
+                    tui::Tone::Plain,
+                    12.0,
                 )
                 .clicked()
                 {
                     self.select_container((*c).clone(), true);
                 }
-                if d::button(
+                if tui::button(
                     ui,
                     at(actions.min, 164.0, 0.0, 80.0, 26.0),
                     "shell",
-                    Some(Icon::Terminal),
-                    "Shell",
-                    d::Button::Selected,
+                    None,
+                    "shell",
+                    tui::Tone::Accent,
+                    12.0,
                 )
                 .clicked()
                 {
                     self.new_terminal(Some((*c).clone()));
                 }
-                // Reserve the overflow hit target even while its glyph is hidden,
-                // so the first pointer click and keyboard focus both work.
                 let more = at(
                     rect.min,
                     if compact {
-                        width - 42.0
+                        width - 46.0
                     } else {
-                        resource_x - 38.0
+                        resource_x - 42.0
                     },
                     17.0,
-                    26.0,
+                    30.0,
                     26.0,
                 );
-                let reveal = response.hovered()
-                    || response.has_focus()
-                    || ui.rect_contains_pointer(more)
-                    || egui::Popup::is_id_open(
-                        ui.ctx(),
-                        ui.id().with(("more", &c.id)).with("popup"),
-                    );
-                self.reference_container_menu(
-                    ui,
-                    c,
-                    more,
-                    if reveal {
-                        d::Button::Ghost
-                    } else {
-                        d::Button::Reveal
-                    },
-                );
+                self.reference_container_menu(ui, c, more);
             });
             ui.add_space(10.0);
         }

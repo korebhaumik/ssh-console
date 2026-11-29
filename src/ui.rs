@@ -334,7 +334,6 @@ pub enum Icon {
     Lock,
     Eye,
     EyeOff,
-    Search,
     Close,
     Columns,
     Rows,
@@ -347,26 +346,17 @@ pub enum Icon {
     Sliders,
     Arrow,
     Check,
-    Grid,
-    List,
     Alert,
     Folder,
     Logs,
     Inspect,
-    Cpu,
-    Memory,
     Network,
-    More,
     Stop,
     Pause,
     Play,
     ChevronRight,
     ChevronDown,
     ChevronUp,
-    Layers,
-    Image,
-    Clock,
-    Plug,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -549,38 +539,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(2.0, 12.0), (13.0, 12.0), (9.0, 8.0)]);
             line(&[(13.0, 12.0), (9.0, 16.0)]);
         }
-        Icon::Layers => {
-            line(&[
-                (12.0, 3.0),
-                (22.0, 8.0),
-                (12.0, 13.0),
-                (2.0, 8.0),
-                (12.0, 3.0),
-            ]);
-            line(&[(2.0, 12.0), (12.0, 17.0), (22.0, 12.0)]);
-            line(&[(2.0, 16.0), (12.0, 21.0), (22.0, 16.0)]);
-        }
-        Icon::Image => {
-            p.circle_stroke(at(12.0, 12.0), 10.0 * s, stroke);
-            p.circle_stroke(at(12.0, 12.0), 2.0 * s, stroke);
-        }
-        Icon::Clock => {
-            p.circle_stroke(at(12.0, 12.0), 10.0 * s, stroke);
-            line(&[(12.0, 6.0), (12.0, 12.0), (16.0, 14.0)]);
-        }
-        Icon::Plug => {
-            line(&[(12.0, 5.0), (9.0, 8.0), (16.0, 15.0), (19.0, 12.0)]);
-            line(&[
-                (7.0, 9.0),
-                (4.0, 12.0),
-                (4.0, 16.0),
-                (8.0, 20.0),
-                (12.0, 20.0),
-                (15.0, 17.0),
-            ]);
-            line(&[(2.0, 22.0), (5.0, 19.0)]);
-            line(&[(17.0, 4.0), (22.0, 4.0), (19.0, 8.0), (23.0, 8.0)]);
-        }
         Icon::Terminal => {
             line(&[(4.0, 6.0), (10.0, 12.0), (4.0, 18.0)]);
             line(&[(13.0, 18.0), (21.0, 18.0)]);
@@ -652,10 +610,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
                 line(&[(3.0, 3.0), (21.0, 21.0)]);
             }
         }
-        Icon::Search => {
-            p.circle_stroke(at(10.0, 10.0), 6.0 * s, stroke);
-            line(&[(15.0, 15.0), (21.0, 21.0)]);
-        }
         Icon::Close => {
             line(&[(6.0, 6.0), (18.0, 18.0)]);
             line(&[(18.0, 6.0), (6.0, 18.0)]);
@@ -716,24 +670,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             line(&[(14.0, 6.0), (20.0, 12.0), (14.0, 18.0)]);
         }
         Icon::Check => line(&[(4.0, 12.0), (9.0, 17.0), (20.0, 6.0)]),
-        Icon::List => {
-            for y in [5.0, 12.0, 19.0] {
-                line(&[(8.0, y), (21.0, y)]);
-                p.circle_filled(at(3.0, y), s, color);
-            }
-        }
-        Icon::Grid => {
-            for x in [3.0, 14.0] {
-                for y in [3.0, 14.0] {
-                    p.rect_stroke(
-                        egui::Rect::from_min_max(at(x, y), at(x + 7.0, y + 7.0)),
-                        1.0,
-                        stroke,
-                        egui::StrokeKind::Inside,
-                    );
-                }
-            }
-        }
         Icon::Alert => {
             line(&[(12.0, 3.0), (22.0, 21.0), (2.0, 21.0), (12.0, 3.0)]);
             line(&[(12.0, 9.0), (12.0, 14.0)]);
@@ -782,40 +718,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             p.circle_stroke(at(12.0, 11.0), 4.5 * s, stroke);
             line(&[(15.5, 14.5), (21.0, 20.0)]);
         }
-        Icon::Cpu => {
-            p.rect_stroke(
-                egui::Rect::from_min_max(at(4.0, 4.0), at(20.0, 20.0)),
-                2.0 * s,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            p.rect_stroke(
-                egui::Rect::from_min_max(at(9.0, 9.0), at(15.0, 15.0)),
-                0.0,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            for n in [9.0, 15.0] {
-                line(&[(n, 1.0), (n, 4.0)]);
-                line(&[(n, 20.0), (n, 23.0)]);
-                line(&[(1.0, n), (4.0, n)]);
-                line(&[(20.0, n), (23.0, n)]);
-            }
-        }
-        Icon::Memory => {
-            line(&[
-                (5.0, 4.0),
-                (19.0, 4.0),
-                (22.0, 12.0),
-                (22.0, 19.0),
-                (2.0, 19.0),
-                (2.0, 12.0),
-                (5.0, 4.0),
-            ]);
-            line(&[(2.0, 12.0), (22.0, 12.0)]);
-            p.circle_filled(at(6.0, 16.0), s, color);
-            p.circle_filled(at(10.0, 16.0), s, color);
-        }
         Icon::Network => {
             for (x, y) in [(9.0, 2.0), (3.0, 16.0), (15.0, 16.0)] {
                 p.rect_stroke(
@@ -827,11 +729,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             }
             line(&[(12.0, 8.0), (12.0, 12.0)]);
             line(&[(6.0, 16.0), (6.0, 12.0), (18.0, 12.0), (18.0, 16.0)]);
-        }
-        Icon::More => {
-            for x in [5.0, 12.0, 19.0] {
-                p.circle_filled(at(x, 12.0), 1.5 * s, color);
-            }
         }
         Icon::Stop => {
             p.rect_stroke(

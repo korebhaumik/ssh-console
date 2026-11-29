@@ -223,8 +223,6 @@ pub fn glyph(ui: &egui::Ui, rect: egui::Rect, symbol: Icon, size: f32, color: Co
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Button {
-    Default,
-    Raised,
     Ghost,
     Selected,
     Reveal,
@@ -248,7 +246,6 @@ pub fn button(
     }
     let (fill, border, color) = match kind {
         Button::Selected => (c.selected, c.selected_border, c.selected_text),
-        Button::Raised => (c.elevated, c.card_border, c.text),
         Button::Ghost if !hover => (Color32::TRANSPARENT, Color32::TRANSPARENT, c.muted),
         _ => (
             if hover { c.elevated } else { c.surface },

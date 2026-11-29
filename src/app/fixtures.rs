@@ -245,6 +245,7 @@ impl Console {
             }
         };
         self.containers = Some(Ok(containers.clone().into()));
+        self.docker_updated = Some(std::time::Instant::now());
         if scene == "logs-reference" {
             self.docker_view = true;
             self.select_container(containers[0].clone(), false);
