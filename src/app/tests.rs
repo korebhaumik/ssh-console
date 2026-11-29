@@ -993,7 +993,7 @@ fn saved_host_cards_switch_authentication_and_new_host_clears_secrets() {
     app.form.credentials.passphrase = "synthetic-passphrase".into();
     app.form.reveal = true;
     output = login_frame(&mut app, &ctx, size, vec![]);
-    let _ = login_click(&mut app, &ctx, size, text_position(&output, "+ New host"));
+    let _ = login_click(&mut app, &ctx, size, text_position(&output, "+ new host"));
     assert!(app.form.selected.is_empty() && app.form.host.is_empty());
     assert_eq!(app.form.port, "22");
     assert!(
@@ -1013,7 +1013,7 @@ fn login_controls_preserve_values_and_fit_small_windows() {
         for _ in 0..3 {
             output = login_frame(&mut app, &ctx, size, vec![]);
         }
-        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Private key"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "private key"));
         assert!(app.form.key);
         assert_eq!(app.form.credentials.password, "preview-only");
         app.form.credentials.private_key = "key line\n".repeat(80);
@@ -1025,7 +1025,7 @@ fn login_controls_preserve_values_and_fit_small_windows() {
         assert!(
             connect.bottom() < size.y - 32.0 && connect.left() > 0.0 && connect.right() < size.x
         );
-        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Password"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "password"));
         assert!(!app.form.key);
         assert_eq!(app.form.credentials.passphrase, "keep-me");
         let form = ctx
@@ -1069,7 +1069,7 @@ fn login_controls_preserve_values_and_fit_small_windows() {
         assert!(app.form.reveal);
         assert_eq!(app.form.credentials.password, "preview-only");
         output = login_frame(&mut app, &ctx, size, vec![]);
-        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Appearance"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "appearance"));
         output = login_frame(&mut app, &ctx, size, vec![]);
         assert!(egui::Popup::is_any_open(&ctx));
         let popup = ctx
@@ -1115,13 +1115,13 @@ fn removing_a_saved_host_requires_confirmation() {
     for _ in 0..2 {
         output = frame(&mut app, vec![]);
     }
-    let remove = text_position(&output, "Remove");
+    let remove = text_position(&output, "remove");
     let _ = frame(&mut app, vec![egui::Event::PointerMoved(remove)]);
     let _ = frame(&mut app, click(remove).to_vec());
     assert!(app.form.confirm_remove);
     let output = frame(&mut app, vec![]);
-    let _ = text_position(&output, "Delete");
-    let cancel = text_position(&output, "Cancel");
+    let _ = text_position(&output, "delete");
+    let cancel = text_position(&output, "cancel");
     let _ = frame(&mut app, vec![egui::Event::PointerMoved(cancel)]);
     let _ = frame(&mut app, click(cancel).to_vec());
     assert!(!app.form.confirm_remove);
@@ -1430,8 +1430,8 @@ fn private_key_is_masked_until_previewed() {
         assert!(!app.form.reveal_key);
         app.form.reveal_key = true;
         output = login_frame(&mut app, &ctx, size, vec![]);
-        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Password"));
-        let _ = login_click(&mut app, &ctx, size, text_position(&output, "Private key"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "password"));
+        let _ = login_click(&mut app, &ctx, size, text_position(&output, "private key"));
         assert!(
             !app.form.reveal_key,
             "switching authentication must re-mask the key"

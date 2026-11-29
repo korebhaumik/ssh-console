@@ -326,12 +326,9 @@ pub fn message(ui: &mut egui::Ui, text: &str, error: bool) {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Terminal,
-    Server,
     Shield,
-    Import,
     Container,
     Key,
-    Lock,
     Eye,
     EyeOff,
     Close,
@@ -342,9 +339,7 @@ pub enum Icon {
     Chart,
     Refresh,
     Copy,
-    Download,
     Sliders,
-    Arrow,
     Check,
     Alert,
     Folder,
@@ -522,34 +517,9 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
             ]);
             line(&[(8.0, 11.0), (11.0, 14.0), (16.0, 9.0)]);
         }
-        Icon::Import => {
-            line(&[
-                (3.0, 8.0),
-                (3.0, 4.0),
-                (10.0, 4.0),
-                (13.0, 7.0),
-                (22.0, 7.0),
-                (22.0, 21.0),
-                (3.0, 21.0),
-                (3.0, 16.0),
-            ]);
-            line(&[(2.0, 12.0), (13.0, 12.0), (9.0, 8.0)]);
-            line(&[(13.0, 12.0), (9.0, 16.0)]);
-        }
         Icon::Terminal => {
             line(&[(4.0, 6.0), (10.0, 12.0), (4.0, 18.0)]);
             line(&[(13.0, 18.0), (21.0, 18.0)]);
-        }
-        Icon::Server => {
-            for y in [3.0, 14.0] {
-                p.rect_stroke(
-                    egui::Rect::from_min_max(at(2.0, y), at(22.0, y + 7.0)),
-                    s,
-                    stroke,
-                    egui::StrokeKind::Inside,
-                );
-                p.circle_filled(at(6.0, y + 3.5), s, color);
-            }
         }
         Icon::Container => {
             line(&[
@@ -573,21 +543,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
                 (7.0, 17.0),
                 (11.0, 17.0),
                 (11.0, 13.0),
-            ]);
-        }
-        Icon::Lock => {
-            p.rect_stroke(
-                egui::Rect::from_min_max(at(5.0, 10.0), at(19.0, 21.0)),
-                2.0,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            line(&[
-                (8.0, 10.0),
-                (8.0, 5.0),
-                (12.0, 2.0),
-                (16.0, 5.0),
-                (16.0, 10.0),
             ]);
         }
         Icon::Eye | Icon::EyeOff => {
@@ -656,15 +611,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, center: egui::Pos2, color: Color32,
                 (3.0, 16.0),
                 (5.0, 16.0),
             ]);
-        }
-        Icon::Download => {
-            line(&[(12.0, 3.0), (12.0, 15.0)]);
-            line(&[(7.0, 10.0), (12.0, 15.0), (17.0, 10.0)]);
-            line(&[(3.0, 16.0), (3.0, 21.0), (21.0, 21.0), (21.0, 16.0)]);
-        }
-        Icon::Arrow => {
-            line(&[(4.0, 12.0), (20.0, 12.0)]);
-            line(&[(14.0, 6.0), (20.0, 12.0), (14.0, 18.0)]);
         }
         Icon::Check => line(&[(4.0, 12.0), (9.0, 17.0), (20.0, 6.0)]),
         Icon::Alert => {

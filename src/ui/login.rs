@@ -52,18 +52,6 @@ pub fn style(ui: &mut egui::Ui) {
     ui.style_mut().visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.input_border);
     ui.style_mut().visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.blue);
 }
-pub fn caption(ui: &mut egui::Ui, rect: egui::Rect, text: &str) {
-    let p = colors(ui);
-    let font = if text == "SAVED CONNECTIONS" {
-        d::font(10.0, c::SEMIBOLD)
-    } else {
-        c::font(10.0)
-    };
-    let mut job = egui::text::LayoutJob::simple(text.into(), font, p.muted, rect.width());
-    job.sections[0].format.extra_letter_spacing = 0.5;
-    let galley = ui.painter().layout_job(job);
-    ui.painter().galley(rect.min, galley, p.muted);
-}
 pub fn field(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -87,10 +75,10 @@ pub fn field(
         )
     });
     ui.painter()
-        .set(shape, egui::Shape::rect_filled(rect, 3.0, p.input));
+        .set(shape, egui::Shape::rect_filled(rect, 0.0, p.input));
     ui.painter().rect_stroke(
         rect,
-        3.0,
+        0.0,
         Stroke::new(
             1.0_f32,
             if response.has_focus() {
@@ -164,10 +152,10 @@ pub fn secret(
         )
     });
     ui.painter()
-        .set(shape, egui::Shape::rect_filled(rect, 3.0, p.input));
+        .set(shape, egui::Shape::rect_filled(rect, 0.0, p.input));
     ui.painter().rect_stroke(
         rect,
-        3.0,
+        0.0,
         Stroke::new(
             1.0_f32,
             if response.has_focus() {
@@ -213,36 +201,46 @@ pub fn checkbox(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *value, label)
     });
-    let box_rect = d::at(rect.min, 0.0, (rect.height() - 14.0) / 2.0, 14.0, 14.0);
-    d::panel(
-        ui,
-        box_rect,
-        if *value {
-            Color32::from_rgb(0, 122, 255)
-        } else {
-            p.input
-        },
-        if response.has_focus() {
-            p.blue
-        } else {
-            p.border
-        },
-        3.0,
+    // Drawn as `[x] label` / `[ ] label`, like a terminal form.
+    let mark = if *value { "[x]" } else { "[ ]" };
+    let mark_color = if response.has_focus() || *value {
+        p.blue
+    } else {
+        p.faint
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(mark.into(), d::font(12.0, d::MONO), mark_color);
+    let mark_width = galley.size().x;
+    ui.painter().galley(
+        egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0),
+        galley,
+        mark_color,
     );
-    if *value {
-        d::glyph(ui, box_rect, Icon::Check, 12.0, Color32::WHITE);
-    }
     d::label(
         ui,
-        d::at(rect.min, 22.0, 0.0, rect.width() - 22.0, rect.height()),
+        d::at(
+            rect.min,
+            mark_width + 8.0,
+            0.0,
+            rect.width() - mark_width - 8.0,
+            rect.height(),
+        ),
         label,
         12.0,
-        d::SANS,
+        d::MONO,
         p.text,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
-pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: bool) -> Response {
+/// The gradient connect action, labelled `⏎ connect <target>`.
+pub fn connect(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    enabled: bool,
+    connecting: bool,
+    target: &str,
+) -> Response {
     let response = ui
         .add_enabled_ui(enabled, |ui| {
             ui.interact(rect, ui.id().with("connect-session"), Sense::click())
@@ -272,10 +270,10 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
                 if enabled || connecting { 100 } else { 20 },
             ),
         }
-        .as_shape(rect, 6.0),
+        .as_shape(rect, 0.0),
     );
     ui.painter()
-        .rect_filled(rect, 5.0, bottom.gamma_multiply(opacity));
+        .rect_filled(rect, 0.0, bottom.gamma_multiply(opacity));
     // Thin horizontal bands keep rounded corners while reproducing the CSS gradient.
     for y in 1..rect.height() as usize - 1 {
         let t = y as f32 / rect.height();
@@ -286,11 +284,7 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
             mix(top.b(), bottom.b()),
         )
         .gamma_multiply(opacity);
-        let inset = if !(4.0..rect.height() - 4.0).contains(&(y as f32)) {
-            3.0
-        } else {
-            1.0
-        };
+        let inset = 1.0;
         ui.painter().hline(
             rect.left() + inset..=rect.right() - inset,
             rect.top() + y as f32,
@@ -299,7 +293,7 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
     }
     ui.painter().rect_stroke(
         rect,
-        5.0,
+        0.0,
         Stroke::new(
             1.0_f32,
             Color32::from_rgb(59, 130, 246).gamma_multiply(opacity),
@@ -307,27 +301,29 @@ pub fn connect(ui: &mut egui::Ui, rect: egui::Rect, enabled: bool, connecting: b
         egui::StrokeKind::Inside,
     );
     let text = if connecting {
-        "Connecting to host…"
+        format!("connecting to {target}…")
     } else {
-        "Connect session"
+        format!("⏎ connect {target}")
     };
     let color = Color32::from_rgb(248, 250, 252).gamma_multiply(opacity);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.into(), d::font(12.0, d::MEDIUM), color);
-    let left = rect.center().x - (galley.size().x + 26.0) / 2.0;
-    let icon = d::at(rect.min, left - rect.left(), 0.0, 16.0, rect.height());
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.clone(), d::font(13.0, super::console::SEMIBOLD), color);
+    let indicator = if connecting { 26.0 } else { 0.0 };
+    let left = rect.center().x - (galley.size().x + indicator) / 2.0;
     if connecting {
-        super::loading::indicator(ui, icon, color);
-    } else {
-        d::glyph(ui, icon, Icon::Arrow, 16.0, color);
+        super::loading::indicator(
+            ui,
+            d::at(rect.min, left - rect.left(), 0.0, 16.0, rect.height()),
+            color,
+        );
     }
     ui.painter().galley(
-        egui::pos2(left + 26.0, rect.center().y - galley.size().y / 2.0),
+        egui::pos2(left + indicator, rect.center().y - galley.size().y / 2.0),
         galley,
         color,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &text));
     #[cfg(test)]
     ui.data_mut(|data| data.insert_temp(egui::Id::new("login-connect"), rect));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)

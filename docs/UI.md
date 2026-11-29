@@ -48,18 +48,17 @@ of tmux, btop and lazygit:
   subtle highlights and compact scrollbars. Menus allow more room than narrow
   triggers; long labels stay bounded and have full-text tooltips. Docker sorting,
   terminal panes and log selectors use the same control.
-- The [login reference](references/login-ui.html) defines an 880×501px connection
-  workbench, a 5:7 column split, 20px sidebar padding, 28px form padding,
-  34px inputs and a 38px blue gradient Connect action. It sits on a subtle dot
-  grid and ambient blue canvas between a 48px header and 32px footer. Saved-host
-  cards replace the old dropdown; New host, Remove, import/export and Appearance
-  remain real controls. The command preview updates with the fields and copies
-  no credentials. Password visibility sits inside its outline; the port has
-  working increment/decrement controls. Private-key loading and passphrases remain
-  supported. The left status card exposes local credential saving with accurate
-  owner-only, unencrypted-file information; the prototype's AES-256, agent and
-  auto-reconnect claims are not shown. At smaller sizes, the host column narrows
-  and long forms scroll while Connect remains accessible.
+- Login keeps the dot-grid canvas and blue gradient action, inside a square
+  workbench titled `new session` with `ssh-2.0 · encrypted · host keys pinned` in
+  its border. Saved hosts read as `ssh_config` blocks (`Host`, `HostName`, `User`,
+  `Port`, auth and whether credentials are saved). The form opens with
+  `connect to <name>` and the live command `$ ssh user@host -p port`; host, user and
+  port are colour-matched to the markers on their field labels. Auth is a
+  `( ) password` / `(•) private key` choice, checkboxes read `[x]`, and the action is
+  `⏎ connect <name>`. Remove asks for confirmation (`delete` or `[esc] cancel`).
+  Private-key loading, passphrases, import/export and Appearance are unchanged;
+  the left credential note keeps its accurate owner-only, unencrypted wording. At
+  short heights the command preview is hidden so the password field fits.
 - Terminal tabs sit on the frame's top border as `0:title ×  1:title ×  [+]`,
   with inline renaming, horizontal overflow, and single/column/row, telemetry and
   `[^L] clear` tools on the right. One `# distro · kernel · hostname` comment line

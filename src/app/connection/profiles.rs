@@ -4,18 +4,29 @@ impl Console {
     pub(super) fn saved_hosts(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let p = l::colors(ui);
         let content = rect.shrink(20.0);
-        l::caption(
+        tui::text(
             ui,
-            at(content.min, 0.0, 1.0, content.width() - 72.0, 15.0),
-            "SAVED CONNECTIONS",
+            at(content.min, 0.0, 0.0, content.width() - 88.0, 17.0),
+            "# saved hosts",
+            tui::mono(11.0),
+            p.faint,
+            false,
         );
-        if c::button(
+        let new_width = tui::button_width(ui, None, "+ new host", 11.0);
+        if tui::button(
             ui,
-            at(content.min, content.width() - 72.0, -3.0, 72.0, 22.0),
+            at(
+                content.min,
+                content.width() - new_width,
+                -3.0,
+                new_width,
+                22.0,
+            ),
             "new-host",
             None,
-            "+ New host",
-            Kind::Ghost,
+            "+ new host",
+            tui::Tone::Plain,
+            11.0,
         )
         .clicked()
         {
@@ -46,7 +57,7 @@ impl Console {
                             at(ui.cursor().min, 0.0, 12.0, list.width(), 24.0),
                             "No saved connections",
                             12.0,
-                            d::SANS,
+                            d::MONO,
                             p.muted,
                         );
                         c::label(
@@ -58,8 +69,9 @@ impl Console {
                         );
                     }
                     for profile in &self.profiles {
+                        // Each host reads like an ssh_config block.
                         let (row, _) = ui.allocate_exact_size(
-                            Vec2::new(list.width(), 68.0),
+                            Vec2::new(list.width(), 82.0),
                             egui::Sense::hover(),
                         );
                         let active = self.form.selected == profile.id;
@@ -73,100 +85,91 @@ impl Console {
                                 &profile.name,
                             )
                         });
-                        let fill = if active {
-                            Color32::from_rgba_unmultiplied(37, 99, 235, 36)
-                        } else if ui.visuals().dark_mode {
-                            Color32::from_rgb(12, 17, 27)
-                        } else {
-                            design::palette(ui).raised
-                        };
-                        d::panel(
-                            ui,
-                            row,
-                            fill,
-                            if active || response.has_focus() {
-                                Color32::from_rgba_unmultiplied(59, 130, 246, 140)
-                            } else if response.hovered() {
-                                p.blue.gamma_multiply(0.4)
-                            } else {
-                                p.border
-                            },
-                            6.0,
+                        let accent = d::colors(ui).blue;
+                        if active {
+                            ui.painter().rect_filled(
+                                row,
+                                0.0,
+                                d::colors(ui).selected.gamma_multiply(0.8),
+                            );
+                        } else if response.hovered() || response.has_focus() {
+                            ui.painter()
+                                .rect_filled(row, 0.0, p.border.gamma_multiply(0.3));
+                        }
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                            0.0,
+                            if active { accent } else { Color32::TRANSPARENT },
                         );
-                        ui.painter().circle_filled(
-                            row.min + Vec2::new(16.0, 22.0),
-                            4.0,
-                            if active {
-                                p.blue
-                            } else {
-                                p.faint.gamma_multiply(0.6)
-                            },
-                        );
-                        d::label(
-                            ui,
-                            at(row.min, 28.0, 10.0, row.width() - 76.0, 24.0),
-                            &profile.name,
-                            12.0,
-                            d::MEDIUM,
-                            p.text,
-                        );
-                        let port = format!(":{}", profile.port);
-                        let port_width = port.len() as f32 * 6.0 + 12.0;
-                        let badge = at(
-                            row.min,
-                            row.width() - 12.0 - port_width,
-                            13.0,
-                            port_width,
-                            20.0,
-                        );
-                        d::panel(
-                            ui,
-                            badge,
-                            if ui.visuals().dark_mode {
-                                Color32::from_white_alpha(10)
-                            } else {
-                                Color32::from_black_alpha(6)
-                            },
-                            Color32::TRANSPARENT,
-                            3.0,
-                        );
-                        c::label(ui, badge.shrink2(Vec2::new(6.0, 0.0)), port, 10.0, p.muted);
-                        let age = if active {
-                            "Active preset".into()
-                        } else {
-                            profile_age(profile.updated_at)
-                        };
-                        let age_width = if row.width() > 260.0 {
-                            age.len() as f32 * 6.0
-                        } else {
-                            0.0
-                        };
-                        c::label(
-                            ui,
-                            at(row.min, 28.0, 37.0, row.width() - 48.0 - age_width, 20.0),
-                            format!("{}@{}", profile.username, profile.host),
-                            11.0,
-                            p.muted,
-                        );
-                        if age_width > 0.0 {
-                            c::label(
+                        let keyword = design::tone(ui, Color32::from_rgb(192, 132, 252));
+                        let line = |ui: &egui::Ui, index: usize, parts: &[tui::Part<'_>]| {
+                            let y = row.top() + 14.0 + index as f32 * 17.0;
+                            tui::parts(
                                 ui,
-                                at(
-                                    row.min,
-                                    row.width() - 12.0 - age_width,
-                                    37.0,
-                                    age_width,
-                                    20.0,
+                                row.left() + 12.0,
+                                y,
+                                parts,
+                                tui::mono(12.0),
+                                row.shrink2(Vec2::new(10.0, 0.0)),
+                            );
+                        };
+                        let port = profile.port.to_string();
+                        line(
+                            ui,
+                            0,
+                            &[
+                                ("Host ", keyword),
+                                (&profile.name, if active { p.text } else { p.muted }),
+                            ],
+                        );
+                        line(ui, 1, &[("  HostName ", p.faint), (&profile.host, p.text)]);
+                        line(
+                            ui,
+                            2,
+                            &[("  User     ", p.faint), (&profile.username, p.text)],
+                        );
+                        line(ui, 3, &[("  Port     ", p.faint), (&port, p.text)]);
+                        let auth = match (profile.auth_mode == "key", profile.save_credentials) {
+                            (true, true) => "key · saved",
+                            (true, false) => "key · session",
+                            (false, true) => "password · saved",
+                            (false, false) => "password · session",
+                        };
+                        if row.width() > 230.0 {
+                            tui::text(
+                                ui,
+                                egui::Rect::from_min_size(
+                                    egui::pos2(
+                                        row.right() - 150.0,
+                                        row.top() + 14.0 + 3.0 * 17.0 - 8.0,
+                                    ),
+                                    Vec2::new(140.0, 16.0),
                                 ),
-                                age,
-                                10.0,
+                                auth,
+                                tui::mono(11.0),
                                 p.faint,
+                                true,
                             );
                         }
+                        if active {
+                            tui::text(
+                                ui,
+                                egui::Rect::from_min_size(
+                                    egui::pos2(row.right() - 30.0, row.top() + 6.0),
+                                    Vec2::new(20.0, 16.0),
+                                ),
+                                "●",
+                                tui::mono(12.0),
+                                d::colors(ui).green,
+                                true,
+                            );
+                        }
+                        ui.add_space(6.0);
+                        let age = profile_age(profile.updated_at);
                         if response
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(format!(
-                                "{}@{}:{}",
+                                "{}@{}:{} · {age}",
                                 profile.username, profile.host, profile.port
                             ))
                             .clicked()
@@ -190,7 +193,7 @@ impl Console {
                 p.panel
             },
             p.input_border,
-            6.0,
+            0.0,
         );
         d::glyph(
             ui,
@@ -208,12 +211,8 @@ impl Console {
         } else {
             "Save".to_owned()
         };
-        let save_width = 26.0
-            + ui.fonts_mut(|f| {
-                f.layout_no_wrap(save_label.clone(), d::font(12.0, d::SANS), Color32::WHITE)
-                    .size()
-                    .x
-            });
+        // The checkbox draws `[x] label` in monospace.
+        let save_width = tui::text_width(ui, &format!("[x] {save_label}"), 12.0) + 10.0;
         c::label(
             ui,
             at(
@@ -286,15 +285,20 @@ impl Console {
     }
     /// Remove sits beside the form title. The first click asks for confirmation
     /// because removal also deletes the host's saved credentials; Esc cancels.
+    /// `remove` sits beside the form title. The first click asks for confirmation
+    /// because removal also deletes the host's saved credentials; Esc cancels.
     pub(super) fn remove_host_control(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let size = 12.0;
         if !self.form.confirm_remove {
-            if c::button(
+            let width = tui::button_width(ui, None, "remove", size);
+            if tui::button(
                 ui,
-                at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
+                at(rect.min, rect.width() - width, 1.0, width, 24.0),
                 "remove-host",
-                Some(Icon::Close),
-                "Remove",
-                Kind::Ghost,
+                None,
+                "remove",
+                tui::Tone::Danger,
+                size,
             )
             .on_hover_text("Remove this profile and its saved credentials")
             .clicked()
@@ -303,25 +307,41 @@ impl Console {
             }
             return;
         }
-        let cancel = c::button(
+        let delete_width = tui::button_width(ui, None, "delete", size);
+        let cancel_width = tui::button_width(ui, Some("esc"), "cancel", size);
+        let cancel = tui::button(
             ui,
-            at(rect.min, rect.width() - 162.0, 1.0, 70.0, 24.0),
+            at(
+                rect.min,
+                rect.width() - delete_width - 6.0 - cancel_width,
+                1.0,
+                cancel_width,
+                24.0,
+            ),
             "remove-host-cancel",
-            None,
-            "Cancel",
-            Kind::Ghost,
+            Some("esc"),
+            "cancel",
+            tui::Tone::Plain,
+            size,
         )
         .clicked();
         if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.form.confirm_remove = false;
         }
-        if c::button(
+        if tui::button(
             ui,
-            at(rect.min, rect.width() - 84.0, 1.0, 84.0, 24.0),
+            at(
+                rect.min,
+                rect.width() - delete_width,
+                1.0,
+                delete_width,
+                24.0,
+            ),
             "remove-host-confirm",
-            Some(Icon::Close),
-            "Delete",
-            Kind::Danger,
+            None,
+            "delete",
+            tui::Tone::Danger,
+            size,
         )
         .on_hover_text("Delete this profile and its saved credentials. This cannot be undone.")
         .clicked()
