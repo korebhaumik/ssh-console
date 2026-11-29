@@ -7,6 +7,7 @@ pub mod docker;
 pub mod loading;
 pub mod login;
 mod select;
+pub mod tui;
 pub mod workspace;
 pub use select::{dropdown, dropdown_value};
 
