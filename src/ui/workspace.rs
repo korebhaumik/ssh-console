@@ -43,20 +43,8 @@ pub fn label(
 ) -> Response {
     d::label(ui, rect, text, px(size), d::MONO, color)
 }
-pub fn strong(
-    ui: &mut egui::Ui,
-    rect: egui::Rect,
-    text: impl Into<String>,
-    size: f32,
-    color: Color32,
-) {
-    d::label(ui, rect, text, px(size), super::console::SEMIBOLD, color);
-}
 pub fn glyph(ui: &egui::Ui, rect: egui::Rect, icon: Icon, size: f32, color: Color32) {
     d::glyph(ui, rect, icon, px(size), color);
-}
-pub fn panel(ui: &egui::Ui, rect: egui::Rect, fill: Color32) {
-    d::panel(ui, rect, fill, colors(ui).border, px(4.0));
 }
 pub fn line(ui: &egui::Ui, rect: egui::Rect, y: f32) {
     ui.painter().hline(
@@ -91,29 +79,6 @@ pub fn button(
     button_content(ui, rect, icon, text, color);
     r
 }
-pub fn tab(
-    ui: &mut egui::Ui,
-    rect: egui::Rect,
-    id: u64,
-    icon: Icon,
-    text: &str,
-    selected: bool,
-) -> Response {
-    let c = colors(ui);
-    let r = ui.interact(rect, ui.id().with(("tab", id)), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
-    if !selected && (r.hovered() || r.has_focus()) {
-        ui.painter().rect_filled(rect, px(3.0), c.elevated);
-    }
-    button_content(
-        ui,
-        rect,
-        Some(icon),
-        text,
-        if selected { c.selected_text } else { c.muted },
-    );
-    r
-}
 fn button_content(ui: &egui::Ui, rect: egui::Rect, icon: Option<Icon>, text: &str, color: Color32) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let size = if rect.height() < px(24.0) { 11.0 } else { 12.0 };
@@ -146,21 +111,4 @@ fn button_content(ui: &egui::Ui, rect: egui::Rect, icon: Option<Icon>, text: &st
         galley,
         color,
     );
-}
-
-pub fn bar(ui: &egui::Ui, rect: egui::Rect, fraction: f64, color: Color32) {
-    ui.painter().rect_filled(rect, px(2.0), colors(ui).elevated);
-    if fraction.is_finite() && fraction > 0.0 {
-        ui.painter().rect_filled(
-            egui::Rect::from_min_size(
-                rect.min,
-                Vec2::new(
-                    rect.width() * fraction.clamp(0.0, 1.0) as f32,
-                    rect.height(),
-                ),
-            ),
-            px(2.0),
-            color,
-        );
-    }
 }

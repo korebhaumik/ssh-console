@@ -1,8 +1,7 @@
 //! Native terminal workbench: measured reference layout around the existing PTY.
 use super::*;
-use design::{docker as d, workspace as w};
+use design::{docker as d, tui, workspace as w};
 use egui::{Pos2, Rect};
-mod banner;
 mod loading;
 mod pane;
 mod radar;
@@ -78,15 +77,19 @@ impl Console {
                                 .show(ui, |ui| {
                                     let origin = ui.cursor().min;
                                     let width = ui.available_width() / w::SCALE;
-                                    self.host_matrix(ui, w::at(origin, 0.0, 0.0, width, 340.0));
+                                    let radar_top = telemetry::MATRIX_HEIGHT + 12.0;
+                                    self.host_matrix(
+                                        ui,
+                                        w::at(origin, 0.0, 0.0, width, telemetry::MATRIX_HEIGHT),
+                                    );
                                     let radar_height =
-                                        ((right.height() / w::SCALE) - 352.0).max(360.0);
+                                        ((right.height() / w::SCALE) - radar_top).max(360.0);
                                     self.host_radar(
                                         ui,
-                                        w::at(origin, 0.0, 352.0, width, radar_height),
+                                        w::at(origin, 0.0, radar_top, width, radar_height),
                                     );
                                     ui.allocate_rect(
-                                        w::at(origin, 0.0, 0.0, width, 352.0 + radar_height),
+                                        w::at(origin, 0.0, 0.0, width, radar_top + radar_height),
                                         egui::Sense::hover(),
                                     );
                                 });
@@ -110,10 +113,14 @@ impl Console {
                         .show(ui, |ui| {
                             let origin = ui.cursor().min;
                             let width = ui.available_width() / w::SCALE;
-                            self.host_matrix(ui, w::at(origin, 0.0, 0.0, width, 340.0));
-                            self.host_radar(ui, w::at(origin, 0.0, 352.0, width, 416.0));
+                            let radar_top = telemetry::MATRIX_HEIGHT + 12.0;
+                            self.host_matrix(
+                                ui,
+                                w::at(origin, 0.0, 0.0, width, telemetry::MATRIX_HEIGHT),
+                            );
+                            self.host_radar(ui, w::at(origin, 0.0, radar_top, width, 416.0));
                             ui.allocate_rect(
-                                w::at(origin, 0.0, 0.0, width, 768.0),
+                                w::at(origin, 0.0, 0.0, width, radar_top + 416.0),
                                 egui::Sense::hover(),
                             );
                         });
@@ -153,33 +160,44 @@ impl Console {
         } else {
             Color32::WHITE
         };
-        d::panel(ui, rect, bg, c.card_border, w::px(6.0));
+        // Square frame whose top line runs through the tab strip.
+        let strip = w::px(tabs::STRIP);
+        let frame = Rect::from_min_max(rect.min + Vec2::new(0.0, strip / 2.0), rect.max);
+        tui::frame(ui, frame, bg, c.selected_border);
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt("terminal-workbench")
-                .max_rect(rect.shrink(w::px(1.0))),
+                .max_rect(rect),
             |ui| {
                 ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                let rect = ui.max_rect();
-                let width = rect.width() / w::SCALE;
-                self.terminal_tabs(ui, w::at(rect.min, 0.0, 0.0, width, 40.0));
-                self.terminal_context(ui, w::at(rect.min, 0.0, 40.0, width, 26.0));
-                let mut content = Rect::from_min_max(
-                    rect.min + Vec2::new(0.0, w::px(66.0)),
-                    rect.max - Vec2::new(0.0, w::px(38.0)),
+                self.terminal_tabs(
+                    ui,
+                    Rect::from_min_size(rect.min, Vec2::new(rect.width(), strip)),
+                );
+                let inner = frame.shrink(1.0);
+                let context = Rect::from_min_size(
+                    egui::pos2(inner.left(), inner.top() + w::px(6.0)),
+                    Vec2::new(inner.width(), w::px(26.0)),
+                );
+                self.terminal_context(ui, context);
+                let run_height = w::px(38.0);
+                let content = Rect::from_min_max(
+                    egui::pos2(inner.left(), context.bottom() + w::px(4.0)),
+                    egui::pos2(inner.right(), inner.bottom() - run_height),
                 );
                 if self.terminals.is_empty() {
-                    let button = Rect::from_center_size(
-                        content.center(),
-                        Vec2::new(w::px(180.0), w::px(32.0)),
-                    );
-                    if w::button(
+                    let label = "open host shell";
+                    let width = tui::button_width(ui, Some("⌘T"), label, w::px(12.0));
+                    let button =
+                        Rect::from_center_size(content.center(), Vec2::new(width, w::px(28.0)));
+                    if tui::button(
                         ui,
                         button,
                         "open-empty",
-                        Some(Icon::Plus),
-                        "Open host shell",
-                        Kind::Selected,
+                        Some("⌘T"),
+                        label,
+                        tui::Tone::Accent,
+                        w::px(12.0),
                     )
                     .clicked()
                     {
@@ -187,19 +205,6 @@ impl Console {
                     }
                 } else if self.layout == Layout::Single {
                     if let Some(id) = self.active {
-                        let host_shell = self
-                            .terminals
-                            .iter()
-                            .find(|t| t.id == id)
-                            .is_some_and(|t| t.container.is_none());
-                        if host_shell && content.height() >= w::px(300.0) && self.metrics.is_some()
-                        {
-                            self.host_banner(
-                                ui,
-                                w::at(content.min, 16.0, 12.0, width - 32.0, 40.0),
-                            );
-                            content.min.y += w::px(52.0);
-                        }
                         self.terminal_pane(ui, content, id, false);
                     }
                 } else {
@@ -248,150 +253,155 @@ impl Console {
                 self.quick_bar(
                     ui,
                     Rect::from_min_max(
-                        egui::pos2(rect.left(), rect.bottom() - w::px(38.0)),
-                        rect.max,
+                        egui::pos2(inner.left(), inner.bottom() - run_height),
+                        inner.max,
                     ),
                 );
             },
         );
     }
+    /// `# Ubuntu 24.04.1 LTS · Linux 6.8 · hostname` on the left and the PTY grid
+    /// on the right: the host identity printed like a shell comment.
     fn terminal_context(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let c = w::colors(ui);
-        ui.painter().rect_filled(rect, 0.0, c.recessed);
-        w::line(ui, rect, 26.0);
-        let title = self
+        let size = w::px(11.0);
+        let focused = self
             .focused_terminal()
-            .and_then(|id| self.terminals.iter().find(|t| t.id == id))
-            .map(|t| {
-                format!(
-                    "{}  •  {}",
-                    if t.closed { "closed" } else { "PTY" },
-                    if t.container.is_some() {
-                        "container shell"
-                    } else {
-                        &self.connection
+            .and_then(|id| self.terminals.iter().find(|t| t.id == id));
+        let details = self.host_details.as_ref().map(|(d, _)| d);
+        let hostname = self.metrics.as_ref().map(|m| m.hostname.clone());
+        let mut parts: Vec<(String, Color32)> = vec![("# ".into(), c.dim)];
+        match focused {
+            None => parts.push(("no active shell".into(), c.faint)),
+            Some(t) if t.closed => parts.push(("session closed".into(), c.faint)),
+            Some(t) if t.container.is_some() => {
+                parts.push(("container shell".into(), c.blue));
+                parts.push((" · ".into(), c.dim));
+                parts.push((t.title.clone(), c.faint));
+            }
+            Some(_) => {
+                match details.filter(|d| !d.distribution.is_empty()) {
+                    Some(d) => {
+                        parts.push((d.distribution.clone(), c.blue));
+                        parts.push((" · ".into(), c.dim));
+                        parts.push((d.kernel.clone(), c.faint));
                     }
-                )
-            })
-            .unwrap_or_else(|| "No active shell".into());
-        ui.painter().circle_filled(
-            rect.min + Vec2::new(w::px(17.0), rect.height() / 2.0),
-            w::px(3.0),
-            c.green,
-        );
-        let wide = rect.width() >= w::px(760.0);
-        w::label(
-            ui,
-            w::at(
-                rect.min,
-                24.0,
-                0.0,
-                if wide {
-                    350.0
-                } else {
-                    rect.width() / w::SCALE - 34.0
-                },
-                26.0,
-            ),
-            title,
-            11.0,
-            c.muted,
-        );
-        if wide {
-            let x = rect.width() / w::SCALE - 288.0;
-            w::label(
-                ui,
-                w::at(rect.min, x, 0.0, 32.0, 26.0),
-                "Try:",
-                10.0,
-                c.faint,
-            );
-            for (offset, width, label, command) in [
-                (32.0, 55.0, "sysinfo", "uname -a; uptime; free -h; df -h /"),
-                (88.0, 70.0, "docker ps", "docker ps"),
-                (159.0, 77.0, "ss -tulnp", "ss -tulnp"),
-                (237.0, 33.0, "top", "top"),
-            ] {
-                let r = w::button(
-                    ui,
-                    w::at(rect.min, x + offset, 2.0, width, 22.0),
-                    ("try", label),
-                    None,
-                    label,
-                    Kind::Ghost,
-                );
-                if r.on_hover_text(command).clicked() {
-                    self.quick_exec(command);
+                    None => parts.push((self.connection.clone(), c.faint)),
+                }
+                if let Some(hostname) = hostname {
+                    parts.push((" · ".into(), c.dim));
+                    parts.push((hostname, c.green));
                 }
             }
         }
+        let grid = focused
+            .filter(|t| !t.closed)
+            .map(|t| {
+                let (cols, rows) = t.grid_size();
+                format!("{cols}×{rows} · utf-8")
+            })
+            .unwrap_or_default();
+        let grid_width = tui::text_width(ui, &grid, size);
+        let left = rect.left() + w::px(14.0);
+        let clip = rect.with_max_x(rect.right() - grid_width - w::px(24.0));
+        let borrowed: Vec<tui::Part<'_>> = parts.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+        tui::parts(ui, left, rect.center().y, &borrowed, tui::mono(size), clip);
+        tui::text(
+            ui,
+            rect.with_max_x(rect.right() - w::px(14.0)),
+            &grid,
+            tui::mono(size),
+            c.dim,
+            true,
+        );
+        radar::dashed(
+            ui,
+            Rect::from_min_size(
+                egui::pos2(rect.left() + w::px(14.0), rect.bottom()),
+                Vec2::new(rect.width() - w::px(28.0), 1.0),
+            ),
+        );
     }
+    /// `run ›  $ sysinfo  $ top-procs …`: explicit commands for the focused shell.
     fn quick_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let c = w::colors(ui);
-        ui.painter().rect_filled(rect, 0.0, c.recessed);
-        w::line(ui, rect, 0.0);
+        let size = w::px(12.0);
+        radar::dashed(
+            ui,
+            Rect::from_min_size(
+                egui::pos2(rect.left() + w::px(14.0), rect.top()),
+                Vec2::new(rect.width() - w::px(28.0), 1.0),
+            ),
+        );
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt("quick-exec")
-                .max_rect(rect.shrink2(Vec2::new(w::px(12.0), w::px(8.0)))),
+                .max_rect(rect.shrink2(Vec2::new(w::px(14.0), w::px(7.0)))),
             |ui| {
                 egui::ScrollArea::horizontal()
                     .id_salt("quick-scroll")
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         let origin = ui.cursor().min;
-                        w::glyph(
+                        let height = rect.height() - w::px(14.0);
+                        let label_width = tui::text_width(ui, "run ›", size) + w::px(10.0);
+                        tui::text(
                             ui,
-                            w::at(origin, 0.0, 0.0, 12.0, 22.0),
-                            Icon::Zap,
-                            12.0,
-                            c.blue,
-                        );
-                        w::label(
-                            ui,
-                            w::at(origin, 17.0, 0.0, 76.0, 22.0),
-                            "QUICK EXEC:",
-                            10.0,
+                            Rect::from_min_size(origin, Vec2::new(label_width, height)),
+                            "run ›",
+                            tui::mono(size),
                             c.faint,
+                            false,
                         );
-                        let mut x = 99.0;
-                        for (width, label, command) in [
-                            (90.0, "$ top-procs", "top -b -n 1 | head -25"),
-                            (64.0, "$ df -h", "df -h"),
-                            (70.0, "$ free -m", "free -m"),
-                            (90.0, "$ open-ports", "ss -tulnp"),
-                            (110.0, "$ docker stats", "docker stats --no-stream"),
+                        let mut x = origin.x + label_width;
+                        for (label, command) in [
+                            ("$ sysinfo", "uname -a; uptime; free -h; df -h /"),
+                            ("$ top-procs", "top -b -n 1 | head -25"),
+                            ("$ df -h", "df -h"),
+                            ("$ free -m", "free -m"),
+                            ("$ open-ports", "ss -tulnp"),
+                            ("$ docker stats", "docker stats --no-stream"),
                         ] {
-                            if w::button(
+                            let width = tui::button_width(ui, None, label, size);
+                            if tui::button(
                                 ui,
-                                w::at(origin, x, 0.0, width, 22.0),
+                                Rect::from_min_size(
+                                    egui::pos2(x, origin.y),
+                                    Vec2::new(width, height),
+                                ),
                                 label,
                                 None,
                                 label,
-                                Kind::Default,
+                                tui::Tone::Plain,
+                                size,
                             )
                             .on_hover_text(command)
                             .clicked()
                             {
                                 self.quick_exec(command);
                             }
-                            x += width + 6.0;
+                            x += width + w::px(6.0);
                         }
-                        if rect.width() > w::px(880.0) {
-                            w::label(
+                        let hint = "→ focused shell";
+                        let hint_width = tui::text_width(ui, hint, w::px(11.0));
+                        let hint_x = rect.right() - w::px(14.0) - hint_width;
+                        if hint_x > x + w::px(12.0) {
+                            tui::text(
                                 ui,
-                                w::at(
-                                    origin,
-                                    (rect.width() / w::SCALE - 264.0).max(x + 12.0),
-                                    0.0,
-                                    240.0,
-                                    22.0,
+                                Rect::from_min_size(
+                                    egui::pos2(hint_x, origin.y),
+                                    Vec2::new(hint_width, height),
                                 ),
-                                "Click any snippet to execute in shell",
-                                10.0,
-                                c.faint,
+                                hint,
+                                tui::mono(w::px(11.0)),
+                                c.dim,
+                                false,
                             );
                         }
-                        ui.allocate_rect(w::at(origin, 0.0, 0.0, x, 22.0), egui::Sense::hover());
+                        ui.allocate_rect(
+                            Rect::from_min_size(origin, Vec2::new(x - origin.x, height)),
+                            egui::Sense::hover(),
+                        );
                     });
             },
         );
@@ -435,16 +445,18 @@ mod tests {
         for _ in 0..3 {
             output = docker_frame(&mut app, &ctx, size, vec![]);
         }
-        let clear = text_position(&output, "Clear");
-        click_at(&mut app, &ctx, size, clear - Vec2::new(w::px(42.0), 0.0));
+        let toggle = ctx
+            .data(|d| d.get_temp::<Rect>(egui::Id::new("pane-telemetry-toggle")))
+            .expect("telemetry toggle missing");
+        click_at(&mut app, &ctx, size, toggle.center());
         assert!(app.telemetry_popup);
         for _ in 0..3 {
             output = docker_frame(&mut app, &ctx, size, vec![]);
         }
-        text_position(&output, "HOST TELEMETRY");
+        text_position(&output, "host telemetry");
         app.telemetry_popup = false;
         output = docker_frame(&mut app, &ctx, size, vec![]);
-        let tab = text_position(&output, "terminal 1");
+        let tab = text_position(&output, "0:terminal 1");
         click_at(&mut app, &ctx, size, tab);
         click_at(&mut app, &ctx, size, tab);
         assert_eq!(app.rename, app.active);
@@ -504,20 +516,20 @@ mod tests {
             matches!(commands.try_recv(),Ok(Command::Input(id,data)) if id==target && data==b"\x15df -h\r")
         );
         output = docker_frame(&mut app, &ctx, size, vec![]);
-        click(&mut app, "Clear", &output);
+        click(&mut app, "clear", &output);
         assert!(
             matches!(commands.try_recv(),Ok(Command::Input(id,data)) if id==target && data==[12])
         );
         output = docker_frame(&mut app, &ctx, size, vec![]);
-        click(&mut app, "Processes", &output);
+        click(&mut app, "procs", &output);
         assert!(app.radar_tab == RadarTab::Processes);
         output = docker_frame(&mut app, &ctx, size, vec![]);
         text_position(&output, "dockerd");
-        click(&mut app, "Security", &output);
+        click(&mut app, "security", &output);
         assert!(app.radar_tab == RadarTab::Security);
         output = docker_frame(&mut app, &ctx, size, vec![]);
         text_position(&output, "chacha20-poly1305@openssh.com");
-        click(&mut app, "Dump report to terminal", &output);
+        click(&mut app, "report → shell", &output);
         assert!(
             matches!(commands.try_recv(),Ok(Command::Input(id,data)) if id==target && String::from_utf8_lossy(&data).contains("HOST REPORT"))
         );

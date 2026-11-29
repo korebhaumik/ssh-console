@@ -17,6 +17,19 @@ and gutter. The 8:4 workbench gives the terminal 835.56px and telemetry 412.44px
 The shared footer shows host, uptime/load, container count, RX/TX, connection
 status and clock; long status text truncates in compact windows.
 
+Connected screens use a terminal-UI language (`src/ui/tui.rs`), in the spirit
+of tmux, btop and lazygit:
+
+- Square 1px frames with their titles, tabs or status written into the top border.
+- Inverse-video selection: the active tab or filter is a solid accent block with
+  dark text. Unselected tabs are plain text.
+- Bracketed buttons. A `[key]` hint appears only for a shortcut that really works
+  (for example `[^L] clear`, ⌘1/⌘2 for the views); other actions are plain words.
+- Character-cell meters and column sparklines instead of smooth bars and lines.
+  Any non-zero value shows at least one cell, and missing data stays `—`.
+- A tmux-style status bar: an `SSH` block, `|`-separated segments that drop whole
+  items when narrow, `[ssh active]` and a clock block.
+
 - Loading uses shell prompt markers, blinking block cursors and segmented
   character-cell placeholders. There are no soft shimmer gradients or pill-shaped
   placeholder bars. CPU, memory and disk retain their final card geometry while
@@ -47,17 +60,18 @@ status and clock; long status text truncates in compact windows.
   owner-only, unencrypted-file information; the prototype's AES-256, agent and
   auto-reconnect claims are not shown. At smaller sizes, the host column narrows
   and long forms scroll while Connect remains accessible.
-- Terminal tabs use embedded JetBrains Mono, close glyphs, inline renaming,
-  horizontal overflow and single/column/row layout controls. A compact session
-  breadcrumb and real host summary sit over the existing VT100 viewport.
+- Terminal tabs sit on the frame's top border as `0:title ×  1:title ×  [+]`,
+  with inline renaming, horizontal overflow, and single/column/row, telemetry and
+  `[^L] clear` tools on the right. One `# distro · kernel · hostname` comment line
+  with the live PTY grid replaces the separate session row and host banner.
   Terminal text uses 12 design pixels and 19.5px cell height, both scaled by 8/9;
   resizing still negotiates the actual PTY grid. Alternate screen, keyboard/mouse
   modes, selection and scrollback remain in the terminal renderer.
-- Quick Exec executes fixed read-only snippets in the focused live shell; Clear
-  sends Ctrl+L. Host telemetry has CPU history/load, memory/cache/swap and root
-  disk/inode cards. The lower deck switches between network rates and listening
-  sockets, process CPU/RSS, and negotiated SSH cipher/pinned fingerprint with
-  best-effort firewall/Fail2ban status. Socket inspection and the report action
+- The `run ›` bar executes fixed read-only snippets in the focused live shell; Clear
+  sends Ctrl+L. Host telemetry is a btop-style matrix: cpu sparkline, stacked
+  memory/cache meter, swap and root disk/inode rows. The lower deck's border tabs
+  switch between rx/tx sparklines with an `ss -tulnp` table, a process table, and
+  negotiated SSH cipher/pinned fingerprint with best-effort firewall/Fail2ban status. Socket inspection and the report action
   execute in the focused shell. Polls stay on the SSH runtime with bounded output;
   unavailable data is explicit. No demo shell, PTY, CWD, latency or security
   values appear in production. The chart control toggles the deck, or opens a

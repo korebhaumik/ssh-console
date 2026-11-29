@@ -79,6 +79,11 @@ impl Terminal {
         self.parser
             .process(format!("\r\n\x1b[90m— {reason} —\x1b[0m\r\n").as_bytes());
     }
+    /// Current grid as (columns, rows).
+    pub fn grid_size(&self) -> (u16, u16) {
+        let (rows, cols) = self.parser.screen().size();
+        (cols.get(), rows.get())
+    }
     pub fn focus(&mut self) {
         self.focus_next = true;
     }

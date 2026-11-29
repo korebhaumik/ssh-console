@@ -1209,7 +1209,7 @@ fn telemetry_sampler_reports_the_host_details_cadence() {
     }
     let _ = text_position(
         &output,
-        &format!("Sampler: every {}s", crate::ssh::HOST_DETAILS_SECS),
+        &format!("sampled every {}s", crate::ssh::HOST_DETAILS_SECS),
     );
 }
 
@@ -1237,8 +1237,7 @@ fn pending_host_data_becomes_live_or_stale_without_false_empty_values() {
     let pending = text(&output);
     assert!(pending.contains("Collecting the first host snapshot"));
     assert!(pending.contains("Discovering listening sockets"));
-    assert!(!pending.contains("Unavailable"));
-    assert!(!pending.contains("LISTENING SOCKETS (0)"));
+    assert!(!pending.to_lowercase().contains("unavailable"));
     assert!(
         output
             .shapes
@@ -1269,14 +1268,14 @@ fn pending_host_data_becomes_live_or_stale_without_false_empty_values() {
         .unwrap();
     app.events(&ctx);
     output = docker_frame(&mut app, &ctx, size, vec![]);
-    assert!(text(&output).contains("Stale"));
+    assert!(text(&output).contains("● stale"));
     assert!(text(&output).contains("7.2%"));
     app.metrics = None;
     app.host_details = None;
     app.host_details_error = Some("fixture snapshot failed".into());
     output = docker_frame(&mut app, &ctx, size, vec![]);
-    assert!(text(&output).contains("Unavailable"));
-    assert!(!text(&output).contains("Syncing"));
+    assert!(text(&output).contains("● unavailable"));
+    assert!(!text(&output).contains("syncing"));
     assert!(
         !output
             .shapes

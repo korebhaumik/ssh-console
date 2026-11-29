@@ -84,6 +84,8 @@ pub struct Console {
     metrics: Option<Metrics>,
     metrics_error: Option<String>,
     cpu_history: VecDeque<f64>,
+    /// Recent network receive/transmit rates (bytes/s) for the telemetry sparklines.
+    net_history: VecDeque<(f64, f64)>,
     containers: Option<Result<Arc<[Container]>, String>>,
     /// Derived from `containers` and the dashboard controls; see `DockerSummary`.
     docker_summary: Option<docker::DockerSummary>,
@@ -164,6 +166,7 @@ impl Console {
             metrics: None,
             metrics_error: None,
             cpu_history: VecDeque::new(),
+            net_history: VecDeque::new(),
             containers: None,
             docker_summary: None,
             docker_refreshing: false,
@@ -340,6 +343,7 @@ impl Console {
         self.containers = None;
         self.docker_summary = None;
         self.cpu_history.clear();
+        self.net_history.clear();
         self.inspect.clear();
         self.inspecting.clear();
         self.actions.clear();
@@ -401,6 +405,14 @@ impl Console {
                             self.host_details.as_ref().map(|(d, t)| (d, *t)),
                             now,
                         );
+                        if let Some(n) = &details.network
+                            && let (Some(rx), Some(tx)) = (n.rx_rate, n.tx_rate)
+                        {
+                            self.net_history.push_back((rx, tx));
+                            if self.net_history.len() > 40 {
+                                self.net_history.pop_front();
+                            }
+                        }
                         self.host_details = Some((*details, now));
                         self.host_details_error = None;
                     }
