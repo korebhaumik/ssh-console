@@ -160,7 +160,7 @@ impl Console {
                 cpus: 1,
                 uptime: (42 * 24 + 7) * 3600,
                 load: [2.58, 2.10, 1.08],
-                hostname: "web-tokyo-1".into(),
+                hostname: "web-01".into(),
                 mem: Some(Usage {
                     total: 955.7 * 1048576.0,
                     used: 657.0 * 1048576.0,
@@ -228,9 +228,9 @@ impl Console {
             self.metrics.as_mut().unwrap().uptime = (41 * 24 + 23) * 3600;
             self.metrics.as_mut().unwrap().load = [0.0; 3];
             vec![Container {
-                id: "7038eb8cfaa3".into(),
+                id: "4f1a9c27d3be".into(),
                 name: "webapp".into(),
-                image: "example/webapp:2026-10-11-27c8bb57".into(),
+                image: "example/webapp:1.4.2".into(),
                 status: "Up 12 days (healthy)".into(),
                 state: "running".into(),
                 ports: String::new(),

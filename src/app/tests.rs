@@ -488,7 +488,7 @@ fn docker_reference_grid_matches_the_supplied_logical_dimensions() {
             output = docker_frame(&mut app, &ctx, size, vec![]);
         }
         let card = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("grid-card", "7038eb8cfaa3"))))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("grid-card", "4f1a9c27d3be"))))
             .unwrap();
         assert!((card.left() - 24.0).abs() < 0.5, "{card:?}");
         // Terminal-style cards: three 400px columns below the prompt header,
@@ -558,10 +558,10 @@ fn reference_grid_actions_target_the_visible_container() {
             assert!(!app.docker_view);
             assert_eq!(
                 app.terminals.last().unwrap().container.as_deref(),
-                Some("7038eb8cfaa3")
+                Some("4f1a9c27d3be")
             );
         } else {
-            assert_eq!(app.selected_container.as_ref().unwrap().id, "7038eb8cfaa3");
+            assert_eq!(app.selected_container.as_ref().unwrap().id, "4f1a9c27d3be");
             assert_eq!(app.inspect_tab, action == "inspect");
         }
     }
@@ -856,7 +856,7 @@ fn reference_modal_copies_complete_json_and_opens_the_selected_shell() {
     assert!(app.selected_container.is_none());
     assert_eq!(
         app.terminals.last().unwrap().container.as_deref(),
-        Some("7038eb8cfaa3")
+        Some("4f1a9c27d3be")
     );
 }
 
