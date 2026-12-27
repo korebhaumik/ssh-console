@@ -25,8 +25,16 @@ dashboard. Written in Rust with egui, russh and Tokio — no browser or WebView.
 
 ## Install
 
-Open `dist/Console.app` (or unzip `dist/Console-macOS.zip`). Targets Apple
-Silicon, macOS 12+. Local builds are ad-hoc signed, not notarized.
+Requires an Apple Silicon Mac with macOS 12 or later.
+
+1. Download `Console-macOS.zip` from the
+   [latest release](https://github.com/korebhaumik/ssh-console/releases/latest).
+2. Unzip it and move `Console.app` to Applications.
+3. Open it. The app is not notarized by Apple, so macOS blocks the first launch.
+   Go to System Settings → Privacy & Security, choose **Open Anyway** and confirm.
+
+Each release includes a SHA-256 checksum. To check the download, run
+`shasum -a 256 -c Console-macOS.zip.sha256` in the folder with both files.
 
 ## Build
 
