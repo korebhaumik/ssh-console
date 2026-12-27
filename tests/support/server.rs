@@ -2,8 +2,8 @@
 use anyhow::Result;
 use russh::{
     Channel, ChannelId,
-    keys::{PublicKey, decode_secret_key},
-    server::{self, Auth, Msg, Server as _, Session},
+    keys::decode_secret_key,
+    server::{self, Auth, Msg, Server as _, Session, VerifiedPublicKey},
 };
 use std::{
     sync::{Arc, Mutex},
@@ -29,7 +29,7 @@ impl server::Handler for Fixture {
             Auth::reject()
         })
     }
-    async fn auth_publickey(&mut self, user: &str, _: &PublicKey) -> Result<Auth> {
+    async fn auth_publickey(&mut self, user: &str, _: VerifiedPublicKey<'_>) -> Result<Auth> {
         Ok(if user == "tester" {
             Auth::Accept
         } else {
