@@ -72,5 +72,6 @@ user. Missing tools or permissions are shown, never hidden.
 ./scripts/cargo.sh test --locked --all-features
 ```
 
-See [AGENTS.md](AGENTS.md) for architecture and conventions and
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code fits together,
+[AGENTS.md](AGENTS.md) for contribution conventions and
 [docs/DESIGN.md](docs/DESIGN.md) for the visual language and fixture previews.

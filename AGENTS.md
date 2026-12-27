@@ -6,8 +6,8 @@ Console is a native macOS SSH, terminal, Linux telemetry, and Docker client.
 It is a Rust binary rendered with egui/eframe and connects directly using russh
 on Tokio. Keep the blue/zinc appearance, both themes, accessibility, native
 file dialogs, and the existing workflows. `README.md` defines the supported
-features and shortcuts; `docs/DESIGN.md` describes the visual language and
-`docs/ICON.md` the application icon.
+features and shortcuts; `docs/ARCHITECTURE.md` explains how the code fits together,
+`docs/DESIGN.md` describes the visual language and `docs/ICON.md` the application icon.
 
 Inspect `git status` before editing and preserve existing work. Do not commit to
 or push `main`, reset changes, rewrite history, or publish without authorization.
@@ -37,52 +37,11 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 
 ## Architecture and ownership
 
-- `src/main.rs`: native window and application startup. Keep this small.
-- `src/app.rs`: `Console` state, connection lifecycle,
-  and backend event handling.
-- `src/app/connection.rs`: login, authentication form, and profile import UI.
-- `src/app/connection/form.rs`: measured authentication fields and key-file loading.
-- `src/app/connection/profiles.rs`: saved-host cards and credential-storage choices.
-- `src/app/chrome.rs`: shared terminal/Docker navigation and status bar.
-- `src/app/workspace.rs`: measured terminal grid, quick actions and compact telemetry.
-- `src/app/workspace/tabs.rs` and `pane.rs`: tabs, rename, splits and terminal focus.
-- `src/app/workspace/telemetry.rs`, `radar.rs`: btop-style host matrix and the
-  net/procs/security tables, inside titled frames.
-- `src/app/backdrop.rs`: transient in-memory blur capture for container modals.
-- `src/app/docker.rs`: container dashboard and modal module entry point.
-- `src/app/docker/modal.rs`: shared container-modal chrome and logs/inspect routing.
-- `src/app/docker/dashboard.rs`: reference overview, summary tiles, filters and grid.
-- `src/app/docker/cards.rs`: measured container cards, image copy and action menus.
-- `src/app/docker/list.rs`: responsive list cards and shared action-menu contents.
-- `src/app/docker/unavailable.rs`: classified Docker errors with fixes and recovery actions.
-- `src/app/inspect.rs`: configuration sections, environment search, and JSON view.
-- `src/app/fixtures.rs`: synthetic scenes, compiled only for tests or `qa`.
-- `src/app/tests.rs`: headless UI interaction and layout regression tests.
-- `src/ui.rs`: shared palette, fonts, vector icons, and reusable controls.
-- `src/ui/tui.rs`: terminal-UI language for connected screens: square frames with
-  titles in the top border, inverse-video tabs, bracketed key-hint buttons, cell
-  meters and sparklines. Key hints name real shortcuts only.
-- `src/ui/select.rs`: shared dropdown triggers and options with native popup,
-  keyboard focus, and accessibility behavior.
-- `src/ui/docker.rs`: reference colors, embedded font families and measured controls.
-- `src/ui/console.rs`: console modal colors, typography, buttons, fields and slots.
-- `src/ui/login.rs`: login canvas, square fields, `[x]` checkbox and gradient
-  `⏎ connect` control.
-- `src/ui/workspace.rs`: terminal reference scale, typography and measured controls.
-- `src/ui/loading.rs`: prompt cursors, character-cell skeletons and console loading buffers.
-- `src/app/workspace/loading.rs`: CPU/memory/disk, socket and process placeholders.
-- `src/app/docker/loading.rs`: grid/list and resource-tile placeholders.
+`docs/ARCHITECTURE.md` covers the runtime design, data flow and the `src/` module
+map. Update it in the same change when modules move or responsibilities shift.
+Supporting files:
+
 - `assets/fonts/`: licensed Inter and JetBrains Mono static weights and provenance.
-- `src/terminal.rs`: vt100 state, terminal painting, keyboard/mouse input,
-  selection, scrollback, and terminal replies.
-- `src/ssh.rs`: direct SSH authentication, channels, command execution, polling,
-  and asynchronous task supervision. `Command` and `Event` are the UI boundary.
-- `src/model.rs`: data types, remote command validation, and pure parsers.
-- `src/model/telemetry.rs`: bounded Linux detail snapshots and network rate deltas.
-- `src/logs.rs`: log parsing, viewer state, filters and polling.
-- `src/logs/view.rs`: measured log controls, viewport, rows and expansion.
-- `src/logs/details.rs`: bounded, syntax-colored JSON event details.
-- `src/store.rs`: profiles, local credential files, and host-key pinning.
 - `tests/support/server.rs`: loopback SSH protocol fixture, also reused by
   `examples/ssh_fixture.rs`. It is never a production service.
 - `assets/Info.plist` and `scripts/build-macos.sh`: bundle metadata and packaging.
@@ -112,7 +71,8 @@ test assertions and documented internal invariants, not untrusted input.
 Do not add broad lint suppressions or `unsafe` code. The manifest forbids unsafe
 code and denies dead code and ignored must-use results in this crate.
 Delete unused implementation/configuration instead of commenting it out.
-Comments should explain invariants and tradeoffs; keep the module map current.
+Comments should explain invariants and tradeoffs; keep the module map in
+`docs/ARCHITECTURE.md` current.
 
 ## UI, performance, and concurrency
 
