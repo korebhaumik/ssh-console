@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned so new compiler lints arrive in a deliberate update.
+  RUSTUP_TOOLCHAIN: "1.99.1"
+
+jobs:
+  check:
+    name: Format, lint and test
+    # The app and its SSH fixture use macOS frameworks, fonts and ssh-keygen.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+      - name: Check formatting
+        run: ./scripts/cargo.sh fmt --all --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Lint
+        run: ./scripts/cargo.sh clippy --locked --all-targets --all-features -- -D warnings
+      - name: Test
+        run: ./scripts/cargo.sh test --locked
+      - name: Test all features
+        run: ./scripts/cargo.sh test --locked --all-features
