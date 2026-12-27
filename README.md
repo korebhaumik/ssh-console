@@ -79,4 +79,5 @@ See [AGENTS.md](AGENTS.md) for architecture and conventions and
 
 Console is released under the [MIT License](LICENSE). The bundled Inter and
 JetBrains Mono fonts are licensed separately under the
-[SIL Open Font License](assets/fonts/README.md).
+[SIL Open Font License](assets/fonts/README.md). Packaged builds include the
+notices for every linked crate in `Console.app/Contents/Resources/Licenses`.

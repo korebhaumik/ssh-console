@@ -88,6 +88,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
 - `assets/Info.plist` and `scripts/build-macos.sh`: bundle metadata and packaging.
 - `scripts/build-icon.sh`: generates `assets/Console.icns` from `assets/icon.png`.
 - `scripts/cargo.sh`: selects a workspace-local toolchain when present.
+- `scripts/third-party-notices.py`: license texts of linked crates for the bundle;
+  `assets/licenses/` holds texts that crates omit. Packaging fails if one is missing.
 - `scripts/profile-memory.py`: macOS measurements of owned, isolated QA processes.
 
 Keep state with the feature that owns it. Keep fields private unless another
