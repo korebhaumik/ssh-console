@@ -74,3 +74,9 @@ user. Missing tools or permissions are shown, never hidden.
 
 See [AGENTS.md](AGENTS.md) for architecture and conventions and
 [docs/DESIGN.md](docs/DESIGN.md) for the visual language and fixture previews.
+
+## License
+
+Console is released under the [MIT License](LICENSE). The bundled Inter and
+JetBrains Mono fonts are licensed separately under the
+[SIL Open Font License](assets/fonts/README.md).
