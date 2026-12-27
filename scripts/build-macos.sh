@@ -3,7 +3,23 @@
 set -eu
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=12.0
+# Panic locations embed source paths; keep the builder's home folder out of them.
+# Later remaps win, so list the most specific prefix last. The unit separator
+# lets paths contain spaces.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+if [ -x "$PWD/.tools/cargo/bin/cargo" ]; then
+  cargo_home="$PWD/.tools/cargo"
+fi
+separator="$(printf '\037')"
+remap="--remap-path-prefix=$HOME=/home"
+remap="$remap$separator--remap-path-prefix=$PWD=/console"
+remap="$remap$separator--remap-path-prefix=$cargo_home=/cargo"
+export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$separator}$remap"
 ./scripts/cargo.sh build --release --locked
+if LC_ALL=C grep -aqF "$HOME/" target/release/ssh-console; then
+  echo "error: the release binary contains paths from $HOME" >&2
+  exit 1
+fi
 ./scripts/build-icon.sh
 bundle="$PWD/dist/Console.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
