@@ -87,6 +87,8 @@ Do not launch or terminate the user's app or connect to saved hosts to test.
   `examples/ssh_fixture.rs`. It is never a production service.
 - `assets/Info.plist` and `scripts/build-macos.sh`: bundle metadata and packaging.
 - `scripts/build-icon.sh`: generates `assets/Console.icns` from `assets/icon.png`.
+- `.github/workflows/ci.yml`: formatting, lint and tests on macOS with a pinned
+  toolchain; update that pin deliberately.
 - `scripts/cargo.sh`: selects a workspace-local toolchain when present.
 - `scripts/profile-memory.py`: macOS measurements of owned, isolated QA processes.
 
