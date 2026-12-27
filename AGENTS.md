@@ -49,6 +49,8 @@ Supporting files:
 - `.github/workflows/ci.yml`: formatting, lint and tests on macOS with a pinned
   toolchain; update that pin deliberately.
 - `scripts/cargo.sh`: selects a workspace-local toolchain when present.
+- `scripts/third-party-notices.py`: license texts of linked crates for the bundle;
+  `assets/licenses/` holds texts that crates omit. Packaging fails if one is missing.
 - `scripts/profile-memory.py`: macOS measurements of owned, isolated QA processes.
 
 Keep state with the feature that owns it. Keep fields private unless another
